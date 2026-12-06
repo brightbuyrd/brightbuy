@@ -1,4 +1,6 @@
-import { db, configurado, esc, dinero, FOTO_VACIA, linkPaypal } from "./firebase.js";
+import { db, auth, configurado, esc, dinero, FOTO_VACIA, linkPaypal } from "./firebase.js";
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { tienda } from "./config.js";
 import { collection, getDocs, query, where, addDoc, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -20,6 +22,23 @@ try { carrito = JSON.parse(localStorage.getItem("carrito") || "[]"); } catch { c
 const guardar = () => { try { localStorage.setItem("carrito", JSON.stringify(carrito)); } catch {} };
 
 let productos = [];
+
+// ---------- Cuenta del cliente ----------
+let usuario = null;
+if (configurado) onAuthStateChanged(auth, async (u) => {
+  usuario = u;
+  $("btnCuenta").textContent = u ? "👤 Mis pedidos" : "👤 Entrar";
+  $("avisoCuenta").classList.toggle("oculto", !!u);
+  if (!u) return;
+  try {
+    const d = await getDoc(doc(db, "clientes", u.uid));
+    if (d.exists()) {
+      const f = $("form");
+      if (!f.cliente.value) f.cliente.value = d.data().nombre || "";
+      if (!f.telefono.value) f.telefono.value = d.data().telefono || "";
+    }
+  } catch {}
+});
 
 async function cargar() {
   if (!configurado) {
@@ -157,6 +176,7 @@ $("form").addEventListener("submit", async (e) => {
     estado: "nuevo",
     fecha: serverTimestamp()
   };
+  if (usuario) pedido.uid = usuario.uid;
 
   // Abrimos la pestaña de PayPal ya (si se abre después, el navegador la bloquea)
   const ventana = pago === "paypal" ? window.open("", "_blank") : null;
@@ -165,7 +185,9 @@ $("form").addEventListener("submit", async (e) => {
   try {
     const ref = await addDoc(collection(db, "pedidos"), pedido);
     const segui = new URL("seguimiento.html?id=" + ref.id, location.href).href;
-    $("linkSegui").href = segui;
+    $("linkSegui").href = usuario ? "mi-cuenta.html" : segui;
+    $("linkSegui").textContent = usuario ? "📦 Ver mis pedidos" : "📍 Ver mi pedido";
+    $("notaSegui").textContent = usuario ? "Tu pedido ya está guardado en tu cuenta." : "Guarda ese link para ver por dónde va tu pedido.";
     const pp = pago === "paypal" ? linkPaypal(pedido.total) : null;
     if (pp && ventana) ventana.location.href = pp.url;
     $("pagoPaypal").classList.toggle("oculto", !pp);

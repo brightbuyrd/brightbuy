@@ -1,0 +1,176 @@
+import { db, auth, configurado, esc, dinero, linkPaypal } from "./firebase.js";
+import { tienda } from "./config.js";
+import { collection, getDocs, getDoc, setDoc, doc, query, where, updateDoc, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, sendPasswordResetEmail }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const $ = (id) => document.getElementById(id);
+document.title = "Mi cuenta - " + tienda.nombre;
+$("nombreTienda").textContent = tienda.nombre;
+
+const ESTADOS = {
+  nuevo: ["Recibido", "Lo vamos a confirmar contigo por WhatsApp"],
+  confirmado: ["Confirmado", "Ya recibimos tu pago"],
+  comprado: ["En camino", "Ya lo compramos, viene de camino"],
+  llego: ["Ya llegó", `Está en ${tienda.zonaEntrega}, listo para entregar`],
+  entregado: ["Entregado", "¡Gracias por tu compra!"],
+  cancelado: ["Cancelado", ""]
+};
+
+let modo = "entrar";
+let pedidos = [];
+let filtro = "todos";
+let usuario = null;
+
+if (!configurado) $("fuera").innerHTML = "<p>Falta configurar la tienda.</p>";
+
+// ---------- Entrar / Crear cuenta ----------
+document.querySelectorAll(".tab[data-modo]").forEach((b) => b.onclick = () => {
+  modo = b.dataset.modo;
+  document.querySelectorAll(".tab[data-modo]").forEach((x) => x.classList.toggle("activa", x === b));
+  $("camposRegistro").classList.toggle("oculto", modo !== "registro");
+  $("btnAcceso").textContent = modo === "registro" ? "Crear cuenta" : "Entrar";
+  $("errAcceso").textContent = "";
+});
+
+const errorBonito = (e) => ({
+  "auth/email-already-in-use": "Ese correo ya tiene cuenta. Toca 'Entrar'.",
+  "auth/invalid-email": "Ese correo no es válido.",
+  "auth/weak-password": "La contraseña debe tener mínimo 6 letras o números.",
+  "auth/invalid-credential": "Correo o contraseña incorrectos.",
+  "auth/wrong-password": "Correo o contraseña incorrectos.",
+  "auth/user-not-found": "No hay cuenta con ese correo. Toca 'Crear cuenta'.",
+  "auth/too-many-requests": "Muchos intentos. Espera un momento."
+}[e.code] || "Algo salió mal. Intenta de nuevo.");
+
+$("formAcceso").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("errAcceso").textContent = "";
+  const correo = $("correo").value.trim(), clave = $("clave").value;
+  try {
+    if (modo === "registro") {
+      const nombre = $("rNombre").value.trim(), telefono = $("rTelefono").value.trim();
+      if (!nombre) { $("errAcceso").textContent = "Escribe tu nombre."; return; }
+      if (telefono.replace(/\D/g, "").length < 10) { $("errAcceso").textContent = "Escribe un WhatsApp válido."; return; }
+      const r = await createUserWithEmailAndPassword(auth, correo, clave);
+      await setDoc(doc(db, "clientes", r.user.uid), { nombre, telefono, correo });
+    } else {
+      await signInWithEmailAndPassword(auth, correo, clave);
+    }
+  } catch (err) { console.error(err); $("errAcceso").textContent = errorBonito(err); }
+});
+
+$("olvide").onclick = async () => {
+  const correo = $("correo").value.trim();
+  if (!correo) { $("errAcceso").textContent = "Escribe tu correo arriba y vuelve a tocar aquí."; return; }
+  try { await sendPasswordResetEmail(auth, correo); $("errAcceso").textContent = "✅ Te enviamos un correo para cambiar la contraseña."; }
+  catch (err) { $("errAcceso").textContent = errorBonito(err); }
+};
+
+$("salir").onclick = () => signOut(auth);
+
+// ---------- Sesión ----------
+if (configurado) onAuthStateChanged(auth, async (u) => {
+  usuario = u;
+  $("fuera").classList.toggle("oculto", !!u);
+  $("dentro").classList.toggle("oculto", !u);
+  if (!u) return;
+  let datos = {};
+  try { const d = await getDoc(doc(db, "clientes", u.uid)); datos = d.exists() ? d.data() : {}; } catch {}
+  $("hola").textContent = (datos.nombre || u.email).split(" ")[0];
+  $("dNombre").value = datos.nombre || "";
+  $("dTelefono").value = datos.telefono || "";
+  cargarPedidos();
+});
+
+$("guardarDatos").onclick = async () => {
+  if (!usuario) return;
+  await setDoc(doc(db, "clientes", usuario.uid),
+    { nombre: $("dNombre").value.trim(), telefono: $("dTelefono").value.trim(), correo: usuario.email });
+  $("msgDatos").textContent = "✅ Guardado";
+  $("hola").textContent = ($("dNombre").value.trim() || usuario.email).split(" ")[0];
+};
+
+// ---------- Pedidos ----------
+async function cargarPedidos() {
+  try {
+    const snap = await getDocs(query(collection(db, "pedidos"), where("uid", "==", usuario.uid)));
+    pedidos = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.fecha?.seconds || 0) - (a.fecha?.seconds || 0));
+    pintar();
+  } catch (e) {
+    console.error(e);
+    $("pedidos").innerHTML = `<p class="chico">No se pudieron cargar tus pedidos.</p>`;
+  }
+}
+
+$("chips").addEventListener("click", (e) => {
+  const f = e.target.dataset.f; if (!f) return;
+  filtro = f;
+  document.querySelectorAll(".chip").forEach((c) => c.classList.toggle("activa", c.dataset.f === f));
+  pintar();
+});
+
+const formaPago = (nota = "") =>
+  nota.startsWith("📱") ? "📱 Toke" : nota.startsWith("💳") ? "💳 PayPal" : nota.startsWith("🏦") ? "🏦 Transferencia" : "";
+
+function pintar() {
+  const lista = pedidos.filter((p) =>
+    filtro === "todos" ? true :
+    filtro === "proceso" ? !["entregado", "cancelado"].includes(p.estado) :
+    p.estado === filtro);
+
+  if (!lista.length) {
+    $("pedidos").innerHTML = `<p class="chico">${pedidos.length ? "No hay pedidos aquí." : "Todavía no tienes pedidos. <a href='./'>Ve a la tienda</a> 🛍️"}</p>`;
+    return;
+  }
+  $("pedidos").innerHTML = lista.map((p) => {
+    const [titulo, sub] = ESTADOS[p.estado] || [p.estado, ""];
+    const fecha = p.fecha?.toDate ? p.fecha.toDate().toLocaleDateString("es-DO", { dateStyle: "medium" }) : "";
+    const codigo = p.id.slice(0, 6).toUpperCase();
+    const pp = p.estado === "nuevo" && formaPago(p.nota).includes("PayPal") ? linkPaypal(p.total) : null;
+    const ayuda = `https://wa.me/${tienda.whatsapp}?text=` + encodeURIComponent(`Hola, quiero saber de mi pedido ${codigo}.`);
+    return `
+    <div class="caja">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div><b>Pedido ${esc(codigo)}</b><br><span class="chico">${esc(fecha)}</span></div>
+        <div style="text-align:right"><span class="estado e-${esc(p.estado)}">${esc(titulo)}</span><br><span class="chico">${esc(sub)}</span></div>
+      </div>
+      <ul style="margin:10px 0;padding-left:18px;font-size:.9rem">
+        ${(p.items || []).map((i) => `<li>${i.cant} x ${esc(i.nombre)} — ${dinero(i.precio * i.cant)}</li>`).join("")}
+      </ul>
+      <p style="margin:4px 0"><b>Total: ${dinero(p.total)}</b> <span class="chico">${esc(formaPago(p.nota))}</span></p>
+      ${p.rastreo ? `<p class="chico">Rastreo: <b>${esc(p.rastreo)}</b></p>` : ""}
+      <div class="fila" style="justify-content:flex-start;margin-top:8px">
+        <a class="btn-sec" style="flex:0 0 auto;text-decoration:none" href="seguimiento.html?id=${encodeURIComponent(p.id)}">📍 Seguimiento</a>
+        ${pp ? `<a class="btn-sec" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${esc(pp.url)}">💳 Pagar US$ ${pp.usd.toFixed(2)}</a>` : ""}
+        <a class="btn-sec" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${ayuda}">💬 Ayuda</a>
+        ${p.estado === "nuevo" ? `<button class="btn-rojo" style="flex:0 0 auto" data-cancelar="${esc(p.id)}">Cancelar pedido</button>` : ""}
+      </div>
+    </div>`;
+  }).join("");
+}
+
+$("pedidos").addEventListener("click", async (e) => {
+  const id = e.target.dataset.cancelar;
+  if (!id || !confirm("¿Seguro que quieres cancelar este pedido?")) return;
+  e.target.disabled = true;
+  try {
+    const p = pedidos.find((x) => x.id === id);
+    await updateDoc(doc(db, "pedidos", id), { estado: "cancelado" });
+    p.estado = "cancelado";
+    try {
+      await setDoc(doc(db, "seguimiento", id), {
+        estado: "cancelado", rastreo: "",
+        productos: (p.items || []).map((i) => `${i.cant} x ${i.nombre}`).join(", ").slice(0, 300),
+        actualizado: serverTimestamp()
+      });
+    } catch (err) { console.warn(err); }
+    pintar();
+  } catch (err) {
+    console.error(err);
+    e.target.disabled = false;
+    alert("No se pudo cancelar. Escríbenos por WhatsApp.");
+  }
+});

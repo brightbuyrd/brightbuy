@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi cuenta</title>
+<link rel="stylesheet" href="estilos.css">
+<style>
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { background: #fff; border: 1px solid var(--borde); border-radius: 20px; padding: 6px 12px; font-size: .85rem; }
+  .chip.activa { background: var(--texto); color: #fff; border-color: var(--texto); }
+  .estado { display: inline-block; border-radius: 20px; padding: 4px 10px; font-size: .8rem; font-weight: 700; }
+  .e-nuevo { background: #fff4d6; color: #8a6100; }
+  .e-confirmado { background: #e3edff; color: #1a56c4; }
+  .e-comprado { background: #f3e5f7; color: #7b1fa2; }
+  .e-llego { background: #dff6f9; color: #00707e; }
+  .e-entregado { background: #dcf3e6; color: #0b7a44; }
+  .e-cancelado { background: #fde3e1; color: #b3261e; }
+  .link { background: none; border: 0; color: #1a56c4; padding: 0; text-decoration: underline; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1 id="nombreTienda">Tienda</h1><p>Mi cuenta</p></div>
+  <a href="./" class="btn-carrito" style="text-decoration:none">🛍️ Tienda</a>
+</header>
+
+<main style="max-width:620px">
+  <!-- Sin sesión -->
+  <div id="fuera" class="login" style="margin-top:20px">
+    <div class="tabs">
+      <button class="tab activa" data-modo="entrar">Entrar</button>
+      <button class="tab" data-modo="registro">Crear cuenta</button>
+    </div>
+    <form id="formAcceso">
+      <div id="camposRegistro" class="oculto">
+        <input id="rNombre" maxlength="70" placeholder="Tu nombre">
+        <input id="rTelefono" maxlength="20" inputmode="tel" placeholder="Tu WhatsApp (ej: 809-555-1234)">
+      </div>
+      <input id="correo" type="email" required placeholder="Tu correo">
+      <input id="clave" type="password" required minlength="6" placeholder="Contraseña (mínimo 6)">
+      <p id="errAcceso" class="error"></p>
+      <button class="btn" id="btnAcceso" style="width:100%">Entrar</button>
+    </form>
+    <p style="text-align:center"><button class="link" id="olvide">¿Olvidaste tu contraseña?</button></p>
+  </div>
+
+  <!-- Con sesión -->
+  <div id="dentro" class="oculto">
+    <div class="caja">
+      <div class="cab" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2 style="margin:0">Hola, <span id="hola"></span> 👋</h2>
+        <button class="btn-sec" id="salir">Salir</button>
+      </div>
+      <details style="margin-top:10px">
+        <summary class="chico">Mis datos</summary>
+        <input id="dNombre" maxlength="70" placeholder="Tu nombre">
+        <input id="dTelefono" maxlength="20" inputmode="tel" placeholder="Tu WhatsApp">
+        <button class="btn-sec" id="guardarDatos">Guardar</button> <span id="msgDatos" class="chico"></span>
+      </details>
+    </div>
+
+    <h2>Mis pedidos</h2>
+    <div class="chips" id="chips">
+      <button class="chip activa" data-f="todos">Todos</button>
+      <button class="chip" data-f="proceso">En proceso</button>
+      <button class="chip" data-f="entregado">Entregados</button>
+      <button class="chip" data-f="cancelado">Cancelados</button>
+    </div>
+    <div id="pedidos"><p class="chico">Cargando...</p></div>
+  </div>
+</main>
+
+<script type="module" src="cuenta.js"></script>
+<script type="module" src="chat.js"></script>
+</body>
+</html>

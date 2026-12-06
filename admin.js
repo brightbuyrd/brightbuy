@@ -46,12 +46,25 @@ document.querySelectorAll(".tab[data-tab]").forEach((b) => b.onclick = () => {
   document.querySelectorAll(".tab[data-tab]").forEach((x) => x.classList.toggle("activa", x === b));
   $("tab-pedidos").classList.toggle("oculto", b.dataset.tab !== "pedidos");
   $("tab-productos").classList.toggle("oculto", b.dataset.tab !== "productos");
+  $("tab-reportes").classList.toggle("oculto", b.dataset.tab !== "reportes");
 });
 
 async function cargarTodo() {
   llenarDesdeMagico();
-  await cargarProductos();
-  await cargarPedidos();
+  try {
+    await cargarProductos();
+    await cargarPedidos();
+    cargarReportes().catch((e) => {
+      console.error(e);
+      $("reportes").innerHTML = `<p class="chico">No se pudieron cargar. ¿Pegaste las reglas nuevas en Firebase?</p>`;
+    });
+  } catch (e) {
+    console.error(e);
+    if (e.code === "permission-denied") {
+      await signOut(auth);
+      $("errLogin").textContent = "Esta cuenta no es de administrador.";
+    }
+  }
 }
 
 // =====================================================
@@ -401,4 +414,65 @@ $("pedidos").addEventListener("click", async (e) => {
   await deleteDoc(doc(db, "seguimiento", id));
   pedidos = pedidos.filter((p) => p.id !== id);
   pintarPedidos();
+});
+
+// =====================================================
+//  REPORTES Y ERRORES (lo que dejan los clientes en el chat)
+// =====================================================
+let reportes = [];
+const TIPOS = {
+  pregunta: "❓ Pregunta que el asistente no supo",
+  problema: "⚠️ Problema / reclamo",
+  encargo: "🔎 Quiere un producto que no está",
+  contacto: "📞 Quiere que lo contactes"
+};
+
+async function cargarReportes() {
+  const snap = await getDocs(query(collection(db, "consultas"), orderBy("fecha", "desc")));
+  reportes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  pintarReportes();
+}
+
+function pintarReportes() {
+  const pend = reportes.filter((r) => r.estado !== "resuelto").length;
+  $("numReportes").textContent = pend ? `(${pend})` : "";
+  const f = $("filtroRep").value;
+  const lista = reportes.filter((r) => f === "todos" ? true : f === "resuelto" ? r.estado === "resuelto" : r.estado !== "resuelto");
+  $("reportes").innerHTML = lista.length ? lista.map((r) => {
+    const fecha = r.fecha?.toDate ? r.fecha.toDate().toLocaleString("es-DO", { dateStyle: "medium", timeStyle: "short" }) : "";
+    const msg = `Hola ${r.nombre} 👋, te escribo de ${tienda.nombre}. Vi tu mensaje en nuestra página` + (r.pregunta ? `: "${r.pregunta}"` : "") + `. ¿En qué te puedo ayudar?`;
+    return `
+    <div class="caja pedido ${r.estado === "resuelto" ? "entregado" : r.tipo === "problema" ? "cancelado" : "nuevo"}">
+      <div class="cab">
+        <div><b>${esc(r.nombre)}</b> · ${esc(r.telefono)}<br><span class="chico">${esc(fecha)}</span></div>
+        <span class="etq">${esc(TIPOS[r.tipo] || r.tipo)}</span>
+      </div>
+      ${r.pregunta ? `<p>💬 "${esc(r.pregunta)}"</p>` : ""}
+      <div class="fila" style="justify-content:flex-start">
+        <a class="wa" style="flex:0 0 auto" target="_blank" rel="noopener"
+           href="https://wa.me/${telWa(r.telefono)}?text=${encodeURIComponent(msg)}">💬 Escribirle</a>
+        <a class="btn-sec" style="flex:0 0 auto;text-decoration:none" href="tel:${esc(telWa(r.telefono))}">📞 Llamar</a>
+        <button class="btn-sec" style="flex:0 0 auto" data-resolver="${esc(r.id)}">${r.estado === "resuelto" ? "↩️ Pendiente" : "✅ Resuelto"}</button>
+        <button class="btn-rojo" style="flex:0 0 auto" data-borrarrep="${esc(r.id)}">Borrar</button>
+      </div>
+    </div>`;
+  }).join("") : `<p class="chico">No hay nada aquí. 🎉</p>`;
+}
+
+$("filtroRep").onchange = pintarReportes;
+$("recargarRep").onclick = () => cargarReportes();
+
+$("reportes").addEventListener("click", async (e) => {
+  const idR = e.target.dataset.resolver, idB = e.target.dataset.borrarrep;
+  if (idR) {
+    const r = reportes.find((x) => x.id === idR);
+    r.estado = r.estado === "resuelto" ? "pendiente" : "resuelto";
+    await updateDoc(doc(db, "consultas", idR), { estado: r.estado });
+    pintarReportes();
+  }
+  if (idB && confirm("¿Borrar este reporte?")) {
+    await deleteDoc(doc(db, "consultas", idB));
+    reportes = reportes.filter((x) => x.id !== idB);
+    pintarReportes();
+  }
 });

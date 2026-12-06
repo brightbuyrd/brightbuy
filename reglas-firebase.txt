@@ -6,6 +6,9 @@ service cloud.firestore {
     function esAdmin() {
       return request.auth != null && request.auth.token.email == "TU_CORREO@gmail.com";
     }
+    function dueno(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
 
     // Productos: todos los pueden ver, solo tú los cambias
     match /productos/{id} {
@@ -18,17 +21,59 @@ service cloud.firestore {
       allow read, write: if esAdmin();
     }
 
+    // Datos de cada cliente: solo él (y tú)
+    match /clientes/{uid} {
+      allow read, write: if dueno(uid);
+      allow read: if esAdmin();
+    }
+
     // Seguimiento: el cliente ve SOLO su pedido (con el código del link)
     match /seguimiento/{id} {
       allow get: if true;
       allow list, write: if esAdmin();
+      // el cliente puede marcar su propio pedido como cancelado
+      allow write: if request.auth != null
+        && get(/databases/$(database)/documents/pedidos/$(id)).data.uid == request.auth.uid
+        && request.resource.data.estado == 'cancelado';
     }
 
-    // Pedidos: los clientes solo pueden crear; solo tú los ves
-    match /pedidos/{id} {
+    // Reportes del chat: cualquiera deja su número, solo tú los ves
+    match /consultas/{id} {
       allow read, update, delete: if esAdmin();
       allow create: if
-        request.resource.data.keys().hasOnly(['cliente','telefono','zona','lugar','entrega','nota','items','total','estado','fecha'])
+        request.resource.data.keys().hasOnly(['tipo','nombre','telefono','pregunta','pagina','estado','fecha'])
+        && request.resource.data.estado == 'pendiente'
+        && request.resource.data.fecha == request.time
+        && request.resource.data.tipo in ['pregunta','problema','encargo','contacto']
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.size() > 0
+        && request.resource.data.nombre.size() <= 80
+        && request.resource.data.telefono is string
+        && request.resource.data.telefono.size() <= 25
+        && request.resource.data.pregunta is string
+        && request.resource.data.pregunta.size() <= 500
+        && request.resource.data.pagina is string
+        && request.resource.data.pagina.size() <= 60;
+    }
+
+    // Pedidos
+    match /pedidos/{id} {
+      allow read, update, delete: if esAdmin();
+
+      // el cliente ve sus propios pedidos
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+
+      // el cliente solo puede cancelar un pedido que todavía está "nuevo"
+      allow update: if request.auth != null
+        && resource.data.uid == request.auth.uid
+        && resource.data.estado == 'nuevo'
+        && request.resource.data.estado == 'cancelado'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado']);
+
+      // cualquiera puede crear un pedido (con o sin cuenta)
+      allow create: if
+        request.resource.data.keys().hasOnly(['cliente','telefono','zona','lugar','entrega','nota','items','total','estado','fecha','uid'])
+        && (!('uid' in request.resource.data) || dueno(request.resource.data.uid))
         && request.resource.data.estado == 'nuevo'
         && request.resource.data.fecha == request.time
         && request.resource.data.cliente is string

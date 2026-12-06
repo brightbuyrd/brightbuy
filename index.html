@@ -13,7 +13,10 @@
     <h1 id="nombreTienda">Tienda</h1>
     <p id="lema"></p>
   </div>
-  <button id="btnCarrito" class="btn-carrito">🛒 <span id="cuenta">0</span></button>
+  <div style="display:flex;gap:8px">
+    <a href="mi-cuenta.html" id="btnCuenta" class="btn-carrito" style="text-decoration:none">👤 Entrar</a>
+    <button id="btnCarrito" class="btn-carrito">🛒 <span id="cuenta">0</span></button>
+  </div>
 </header>
 <div class="aviso" id="aviso"></div>
 
@@ -31,6 +34,7 @@
 
     <form id="form" class="form">
       <h3>Tus datos</h3>
+      <p class="chico" id="avisoCuenta"><a href="mi-cuenta.html">Entra o crea tu cuenta</a> para ver tus pedidos cuando quieras.</p>
       <input name="cliente" required maxlength="70" placeholder="Tu nombre">
       <input name="telefono" required maxlength="20" inputmode="tel" placeholder="Tu WhatsApp (ej: 809-555-1234)">
 
@@ -84,12 +88,13 @@
       <p class="chico" id="notaPaypal"></p>
     </div>
     <p><a id="linkSegui" class="btn" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener">📍 Ver mi pedido</a></p>
-    <p class="chico">Guarda ese link para ver por dónde va tu pedido.</p>
+    <p class="chico" id="notaSegui">Guarda ese link para ver por dónde va tu pedido.</p>
     <p><a id="waListo" class="wa" target="_blank" rel="noopener">Escribir ahora por WhatsApp</a></p>
     <button class="btn-sec" id="cerrarListo">Seguir viendo</button>
   </div>
 </div>
 
 <script type="module" src="tienda.js"></script>
+<script type="module" src="chat.js"></script>
 </body>
 </html>

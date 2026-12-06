@@ -29,6 +29,7 @@
   <div class="tabs">
     <button class="tab activa" data-tab="pedidos">📦 Pedidos</button>
     <button class="tab" data-tab="productos">🛍️ Productos</button>
+    <button class="tab" data-tab="reportes">📋 Reportes y errores <span id="numReportes"></span></button>
     <a class="tab" href="./" target="_blank" style="text-decoration:none;color:inherit">👀 Ver tienda</a>
   </div>
 
@@ -49,6 +50,20 @@
       <button class="btn-sec" id="recargar">↻ Actualizar</button>
     </div>
     <div id="pedidos"></div>
+  </section>
+
+  <!-- REPORTES -->
+  <section id="tab-reportes" class="oculto">
+    <p class="chico" style="margin-top:0">Aquí llegan las personas que dejaron su número en el chat: preguntas que el asistente no supo, problemas y gente que quiere que la contactes.</p>
+    <div class="fila" style="margin-bottom:12px">
+      <select id="filtroRep">
+        <option value="pendiente">Pendientes</option>
+        <option value="resuelto">Resueltos</option>
+        <option value="todos">Todos</option>
+      </select>
+      <button class="btn-sec" id="recargarRep">↻ Actualizar</button>
+    </div>
+    <div id="reportes"></div>
   </section>
 
   <!-- PRODUCTOS -->
