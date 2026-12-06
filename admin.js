@@ -155,7 +155,7 @@ $("traer").onclick = async () => {
   $("pNombre").value = nombre.slice(0, 120);
   $("pImagen").value = imagen;
   $("pDesc").value = desc.slice(0, 500);
-  $("pCosto").value = ""; $("pPrecio").value = "";
+  $("pCosto").value = ""; $("pPrecio").value = ""; $("cUsd").value = ""; $("cLibras").value = 1; $("cResultado").textContent = "Pon el precio en dólares y te calculo todo.";
   $("vistaImg").src = imagen || FOTO_VACIA;
   $("pGanancia").textContent = "—";
   $("nuevo").classList.remove("oculto");
@@ -187,7 +187,7 @@ function llenarDesdeMagico() {
   $("pNombre").value = limpiarTitulo(q.get("n")).slice(0, 120);
   $("pImagen").value = q.get("img") || "";
   $("vistaImg").src = q.get("img") || FOTO_VACIA;
-  $("pDesc").value = ""; $("pCosto").value = ""; $("pPrecio").value = "";
+  $("pDesc").value = ""; $("pCosto").value = ""; $("pPrecio").value = ""; $("cUsd").value = ""; $("cLibras").value = 1; $("cResultado").textContent = "Pon el precio en dólares y te calculo todo.";
   $("pGanancia").textContent = "—";
   $("nuevo").classList.remove("oculto");
   $("msgTraer").textContent = "✅ Datos traídos con el botón mágico. Revisa el nombre y pon tus precios.";
@@ -206,6 +206,35 @@ const calcGanancia = () => {
   $("pGanancia").textContent = `${dinero(g)}${c ? ` (${Math.round((g / c) * 100)}%)` : ""}`;
   $("pGanancia").classList.toggle("mala", g < 0);
 };
+// ----- Calculadora (dólar, libras, casillero) -----
+const leer = (k, def) => { try { const v = localStorage.getItem(k); return v === null ? def : Number(v); } catch { return def; } };
+const grabar = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+$("cTasa").value = leer("calc_tasa", tienda.tasaDolar ?? 63);
+$("cLibra").value = leer("calc_libra", tienda.casilleroLibra ?? 183);
+$("cMargen").value = leer("calc_margen", tienda.gananciaPct ?? 50);
+
+function calcular() {
+  const usd = Number($("cUsd").value) || 0;
+  const lb = Math.max(1, Math.ceil(Number($("cLibras").value) || 1));
+  const tasa = Number($("cTasa").value) || 0;
+  const porLibra = Number($("cLibra").value) || 0;
+  const margen = Number($("cMargen").value) || 0;
+  grabar("calc_tasa", tasa); grabar("calc_libra", porLibra); grabar("calc_margen", margen);
+  if (!usd) { $("cResultado").textContent = "Pon el precio en dólares y te calculo todo."; return; }
+  const producto = usd * tasa;
+  const casillero = lb * porLibra;
+  const costo = Math.round(producto + casillero);
+  const venta = Math.ceil((costo * (1 + margen / 100)) / 50) * 50; // redondeado a 50
+  $("pCosto").value = costo;
+  $("pPrecio").value = venta;
+  $("cResultado").innerHTML =
+    `Producto ${dinero(producto)} + casillero ${dinero(casillero)} = <b>te cuesta ${dinero(costo)}</b> → ` +
+    `<b>vende a ${dinero(venta)}</b> (puedes cambiarlo abajo)`;
+  calcGanancia();
+}
+["cUsd", "cLibras", "cTasa", "cLibra", "cMargen"].forEach((id) => $(id).addEventListener("input", calcular));
+calcular();
+
 $("pCosto").addEventListener("input", calcGanancia);
 $("pPrecio").addEventListener("input", calcGanancia);
 $("cancelarNuevo").onclick = () => { $("nuevo").classList.add("oculto"); $("link").value = ""; $("msgTraer").textContent = ""; };

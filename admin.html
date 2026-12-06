@@ -82,6 +82,19 @@
             <input id="pImagen" placeholder="Link de la foto (si no salió sola)">
           </div>
         </div>
+        <div class="caja" style="background:#f7f8fa;margin:8px 0 12px">
+          <h2 style="font-size:1rem">🧮 Calculadora</h2>
+          <div class="fila">
+            <div><span class="chico">Precio en la tienda (US$)</span><input id="cUsd" type="number" min="0" step="0.01" placeholder="Ej: 20"></div>
+            <div><span class="chico">Libras</span><input id="cLibras" type="number" min="1" step="1" value="1"></div>
+          </div>
+          <div class="fila">
+            <div><span class="chico">Dólar a (RD$)</span><input id="cTasa" type="number" min="1" step="0.01"></div>
+            <div><span class="chico">Casillero por libra (RD$)</span><input id="cLibra" type="number" min="0" step="0.01"></div>
+            <div><span class="chico">Ganancia (%)</span><input id="cMargen" type="number" min="0" step="5"></div>
+          </div>
+          <p id="cResultado" class="chico" style="margin:4px 0 0"></p>
+        </div>
         <div class="fila">
           <div><span class="chico">Te cuesta (con envío y casillero)</span><input id="pCosto" type="number" min="0" step="1" placeholder="Ej: 900"></div>
           <div><span class="chico">Precio de venta</span><input id="pPrecio" type="number" min="0" step="1" placeholder="Ej: 1500"></div>

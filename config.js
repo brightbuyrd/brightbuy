@@ -20,5 +20,10 @@ export const tienda = {
   whatsapp: "18493941221",     // tu número: 1 + número, sin espacios ni guiones
   moneda: "RD$",
   zonaEntrega: "Jarabacoa",    // donde tú entregas a domicilio
-  diasEntrega: "10 a 15 días"  // lo que tarda en llegar más o menos
+  diasEntrega: "10 a 15 días",  // lo que tarda en llegar más o menos
+
+  // Calculadora (se pueden cambiar también desde el admin)
+  tasaDolar: 63,         // RD$ por cada dólar
+  casilleroLibra: 183,   // lo que cobra BM Cargo por libra, todo incluido
+  gananciaPct: 50        // cuánto le subes al costo (%)
 };
