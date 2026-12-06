@@ -49,6 +49,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((b) => b.onclick = () => {
 });
 
 async function cargarTodo() {
+  llenarDesdeMagico();
   await cargarProductos();
   await cargarPedidos();
 }
@@ -161,7 +162,40 @@ $("traer").onclick = async () => {
   $("traer").disabled = false;
 };
 
-$("pImagen").addEventListener("input", () => { $("vistaImg").src = $("pImagen").value.trim() || FOTO_VACIA; });
+// ----- Botón mágico (marcador) -----
+// Se ejecuta en la página del producto (tu navegador sí puede leerla) y abre el admin con los datos.
+{
+  const base = new URL("admin.html", location.href).href;
+  const codigo = `(()=>{const m=n=>{const e=document.querySelector('meta[property="'+n+'"],meta[name="'+n+'"]');return e?e.content:''};`
+    + `let t=(document.querySelector('#productTitle')||{}).innerText||m('og:title')||document.title;`
+    + `let li=document.querySelector('#landingImage');`
+    + `let i=(li&&(li.getAttribute('data-old-hires')||li.src))||m('og:image');`
+    + `if(!i){let b=null,w=0;document.querySelectorAll('img').forEach(x=>{const a=x.naturalWidth*x.naturalHeight;if(a>w&&x.src.startsWith('http')){w=a;b=x}});i=b?b.src:''}`
+    + `window.open('${base}?n='+encodeURIComponent((t||'').trim().slice(0,200))+'&img='+encodeURIComponent(i||'')+'&link='+encodeURIComponent(location.href),'_blank')})()`;
+  $("magico").href = "javascript:" + encodeURIComponent(codigo);
+  $("magico").addEventListener("click", (e) => {
+    e.preventDefault();
+    $("msgTraer").textContent = "👆 No lo toques aquí: arrástralo a tu barra de marcadores.";
+  });
+}
+
+// Si llegó desde el botón mágico, llenar el formulario solo
+function llenarDesdeMagico() {
+  const q = new URLSearchParams(location.search);
+  if (!q.get("link")) return;
+  $("link").value = q.get("link");
+  $("pNombre").value = limpiarTitulo(q.get("n")).slice(0, 120);
+  $("pImagen").value = q.get("img") || "";
+  $("vistaImg").src = q.get("img") || FOTO_VACIA;
+  $("pDesc").value = ""; $("pCosto").value = ""; $("pPrecio").value = "";
+  $("pGanancia").textContent = "—";
+  $("nuevo").classList.remove("oculto");
+  $("msgTraer").textContent = "✅ Datos traídos con el botón mágico. Revisa el nombre y pon tus precios.";
+  document.querySelector('.tab[data-tab="productos"]').click();
+  history.replaceState(null, "", location.pathname);
+}
+
+$("pImagen").addEventListener("input",() => { $("vistaImg").src = $("pImagen").value.trim() || FOTO_VACIA; });
 $("vistaImg").addEventListener("error", () => { if ($("vistaImg").src !== FOTO_VACIA) $("vistaImg").src = FOTO_VACIA; });
 $("vistaImg").referrerPolicy = "no-referrer";
 
