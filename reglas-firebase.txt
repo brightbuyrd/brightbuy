@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // CAMBIA ESTE CORREO por el correo con el que entras al administrador
+    function esAdmin() {
+      return request.auth != null && request.auth.token.email == "TU_CORREO@gmail.com";
+    }
+
+    // Productos: todos los pueden ver, solo tú los cambias
+    match /productos/{id} {
+      allow read: if true;
+      allow write: if esAdmin();
+    }
+
+    // Link original y costo: solo tú
+    match /productos_privado/{id} {
+      allow read, write: if esAdmin();
+    }
+
+    // Seguimiento: el cliente ve SOLO su pedido (con el código del link)
+    match /seguimiento/{id} {
+      allow get: if true;
+      allow list, write: if esAdmin();
+    }
+
+    // Pedidos: los clientes solo pueden crear; solo tú los ves
+    match /pedidos/{id} {
+      allow read, update, delete: if esAdmin();
+      allow create: if
+        request.resource.data.keys().hasOnly(['cliente','telefono','zona','lugar','entrega','nota','items','total','estado','fecha'])
+        && request.resource.data.estado == 'nuevo'
+        && request.resource.data.fecha == request.time
+        && request.resource.data.cliente is string
+        && request.resource.data.cliente.size() > 0
+        && request.resource.data.cliente.size() <= 80
+        && request.resource.data.telefono is string
+        && request.resource.data.telefono.size() <= 25
+        && request.resource.data.nota is string
+        && request.resource.data.nota.size() <= 300
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 30;
+    }
+  }
+}

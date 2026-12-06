@@ -1,0 +1,338 @@
+import { db, auth, configurado, esc, dinero, telWa, FOTO_VACIA } from "./firebase.js";
+import { tienda } from "./config.js";
+import { collection, getDocs, doc, query, orderBy, updateDoc, deleteDoc, writeBatch, serverTimestamp, setDoc }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { signInWithEmailAndPassword, onAuthStateChanged, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const $ = (id) => document.getElementById(id);
+$("nombreTienda").textContent = tienda.nombre;
+
+const ESTADOS = {
+  nuevo: "🟡 Nuevo",
+  confirmado: "🔵 Confirmado (ya pagó)",
+  comprado: "🟣 Ya lo compré",
+  llego: "🩵 Ya llegó",
+  entregado: "✅ Entregado",
+  cancelado: "❌ Cancelado"
+};
+
+let productos = [];   // lo que ven los clientes
+let privado = {};     // link original y costo (solo tú lo ves)
+let pedidos = [];
+
+// ---------- LOGIN ----------
+if (!configurado) {
+  $("login").innerHTML = `<p>Falta poner los datos de Firebase en <b>config.js</b>.</p>`;
+} else {
+  onAuthStateChanged(auth, (u) => {
+    $("login").classList.toggle("oculto", !!u);
+    $("app").classList.toggle("oculto", !u);
+    $("salir").classList.toggle("oculto", !u);
+    if (u) cargarTodo();
+  });
+}
+
+$("formLogin").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("errLogin").textContent = "";
+  try { await signInWithEmailAndPassword(auth, $("correo").value.trim(), $("clave").value); }
+  catch { $("errLogin").textContent = "Correo o contraseña incorrectos."; }
+});
+$("salir").onclick = () => signOut(auth);
+
+// ---------- PESTAÑAS ----------
+document.querySelectorAll(".tab[data-tab]").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".tab[data-tab]").forEach((x) => x.classList.toggle("activa", x === b));
+  $("tab-pedidos").classList.toggle("oculto", b.dataset.tab !== "pedidos");
+  $("tab-productos").classList.toggle("oculto", b.dataset.tab !== "productos");
+});
+
+async function cargarTodo() {
+  await cargarProductos();
+  await cargarPedidos();
+}
+
+// =====================================================
+//  PRODUCTOS
+// =====================================================
+async function cargarProductos() {
+  const [a, b] = await Promise.all([
+    getDocs(collection(db, "productos")),
+    getDocs(collection(db, "productos_privado"))
+  ]);
+  productos = a.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .sort((x, y) => (y.creado?.seconds || 0) - (x.creado?.seconds || 0));
+  privado = {};
+  b.docs.forEach((d) => privado[d.id] = d.data());
+  pintarProductos();
+}
+
+function pintarProductos() {
+  $("numProd").textContent = productos.length;
+  $("productos").innerHTML = productos.length ? productos.map((p) => {
+    const pr = privado[p.id] || {};
+    const gan = (Number(p.precio) || 0) - (Number(pr.costo) || 0);
+    return `
+    <div class="prod-admin ${p.activo ? "" : "apagado"}">
+      <img src="${esc(p.imagen || FOTO_VACIA)}" alt="" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
+      <div class="n">
+        ${esc(p.nombre)}<br>
+        <span class="chico">Costo ${dinero(pr.costo)} · ${esc(pr.origen || "")}</span>
+        <span class="ganancia ${gan < 0 ? "mala" : ""}"> · Ganas ${dinero(gan)}</span>
+      </div>
+      <input type="number" min="0" value="${Number(p.precio) || 0}" data-precio="${esc(p.id)}" title="Precio de venta">
+      ${pr.link ? `<a class="btn-sec" href="${esc(pr.link)}" target="_blank" rel="noopener">Link</a>` : ""}
+      <button class="btn-sec" data-toggle="${esc(p.id)}">${p.activo ? "Ocultar" : "Mostrar"}</button>
+      <button class="btn-rojo" data-borrar="${esc(p.id)}">Borrar</button>
+    </div>`;
+  }).join("") : `<p class="chico">Todavía no tienes productos. Pega un link arriba.</p>`;
+}
+
+$("productos").addEventListener("change", async (e) => {
+  const id = e.target.dataset.precio;
+  if (!id) return;
+  const precio = Math.max(0, Number(e.target.value) || 0);
+  await updateDoc(doc(db, "productos", id), { precio });
+  productos.find((p) => p.id === id).precio = precio;
+  pintarProductos();
+});
+
+$("productos").addEventListener("click", async (e) => {
+  const t = e.target.dataset;
+  if (t.toggle) {
+    const p = productos.find((x) => x.id === t.toggle);
+    p.activo = !p.activo;
+    await updateDoc(doc(db, "productos", p.id), { activo: p.activo });
+    pintarProductos();
+  }
+  if (t.borrar) {
+    if (!confirm("¿Borrar este producto?")) return;
+    const b = writeBatch(db);
+    b.delete(doc(db, "productos", t.borrar));
+    b.delete(doc(db, "productos_privado", t.borrar));
+    await b.commit();
+    productos = productos.filter((x) => x.id !== t.borrar);
+    pintarProductos();
+  }
+});
+
+// ----- Traer datos desde el link -----
+const origenDe = (url) => {
+  const h = (() => { try { return new URL(url).hostname.toLowerCase(); } catch { return ""; } })();
+  for (const n of ["amazon", "temu", "shein", "aliexpress", "walmart", "ebay"]) if (h.includes(n)) return n[0].toUpperCase() + n.slice(1);
+  return h.replace(/^www\./, "") || "Otra";
+};
+
+const limpiarTitulo = (t) => String(t || "")
+  .replace(/^Amazon\.com\s*:\s*/i, "")
+  .replace(/\s*[:|\-–]\s*(Amazon\.com.*|Temu.*|SHEIN.*|AliExpress.*)$/i, "")
+  .trim();
+
+$("traer").onclick = async () => {
+  const url = $("link").value.trim();
+  if (!/^https?:\/\//i.test(url)) { $("msgTraer").textContent = "Pega un link que empiece con https://"; return; }
+  $("msgTraer").textContent = "Buscando datos del producto...";
+  $("traer").disabled = true;
+  let nombre = "", imagen = "", desc = "";
+  try {
+    const r = await fetch("https://api.microlink.io/?url=" + encodeURIComponent(url));
+    const j = await r.json();
+    if (j.status === "success") {
+      nombre = limpiarTitulo(j.data?.title);
+      imagen = j.data?.image?.url || "";
+      desc = j.data?.description || "";
+    }
+  } catch (err) { console.warn(err); }
+
+  const malo = !nombre || nombre.length < 8 || /robot|captcha|sign in|amazon\.com$/i.test(nombre);
+  if (malo) nombre = "";
+  $("msgTraer").textContent = malo || !imagen
+    ? "⚠️ La tienda no dejó sacar todos los datos. Escribe el nombre tú, y para la foto: abre el producto, mantén presionada la foto > 'Copiar dirección de imagen' y pégala abajo."
+    : "✅ Listo. Revisa el nombre y pon tus precios.";
+
+  $("pNombre").value = nombre.slice(0, 120);
+  $("pImagen").value = imagen;
+  $("pDesc").value = desc.slice(0, 500);
+  $("pCosto").value = ""; $("pPrecio").value = "";
+  $("vistaImg").src = imagen || FOTO_VACIA;
+  $("pGanancia").textContent = "—";
+  $("nuevo").classList.remove("oculto");
+  $("traer").disabled = false;
+};
+
+$("pImagen").addEventListener("input", () => { $("vistaImg").src = $("pImagen").value.trim() || FOTO_VACIA; });
+$("vistaImg").addEventListener("error", () => { if ($("vistaImg").src !== FOTO_VACIA) $("vistaImg").src = FOTO_VACIA; });
+$("vistaImg").referrerPolicy = "no-referrer";
+
+const calcGanancia = () => {
+  const c = Number($("pCosto").value) || 0, p = Number($("pPrecio").value) || 0;
+  if (!p) { $("pGanancia").textContent = "—"; return; }
+  const g = p - c;
+  $("pGanancia").textContent = `${dinero(g)}${c ? ` (${Math.round((g / c) * 100)}%)` : ""}`;
+  $("pGanancia").classList.toggle("mala", g < 0);
+};
+$("pCosto").addEventListener("input", calcGanancia);
+$("pPrecio").addEventListener("input", calcGanancia);
+$("cancelarNuevo").onclick = () => { $("nuevo").classList.add("oculto"); $("link").value = ""; $("msgTraer").textContent = ""; };
+
+$("guardar").onclick = async () => {
+  const nombre = $("pNombre").value.trim();
+  const precio = Number($("pPrecio").value) || 0;
+  if (!nombre || !precio) { $("msgTraer").textContent = "⚠️ Falta el nombre o el precio de venta."; return; }
+  $("guardar").disabled = true;
+  try {
+    const ref = doc(collection(db, "productos"));
+    const link = $("link").value.trim();
+    const b = writeBatch(db);
+    b.set(ref, {
+      nombre, precio,
+      imagen: $("pImagen").value.trim(),
+      descripcion: $("pDesc").value.trim(),
+      activo: true,
+      creado: serverTimestamp()
+    });
+    b.set(doc(db, "productos_privado", ref.id), {
+      link, costo: Number($("pCosto").value) || 0, origen: origenDe(link)
+    });
+    await b.commit();
+    $("nuevo").classList.add("oculto"); $("link").value = "";
+    $("msgTraer").textContent = "✅ Producto guardado. Ya sale en tu tienda.";
+    await cargarProductos();
+  } catch (err) {
+    console.error(err);
+    $("msgTraer").textContent = "❌ No se pudo guardar. Revisa las reglas de Firebase.";
+  }
+  $("guardar").disabled = false;
+};
+
+// =====================================================
+//  PEDIDOS
+// =====================================================
+async function cargarPedidos() {
+  const snap = await getDocs(query(collection(db, "pedidos"), orderBy("fecha", "desc")));
+  pedidos = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  pintarPedidos();
+}
+
+function textoEntrega(p) {
+  if (p.entrega === "domicilio") return `🏠 Domicilio en ${tienda.zonaEntrega}`;
+  if (p.entrega === "envio") return `🚚 Quiere envío a ${p.lugar}`;
+  return `🙋 Pasa a buscarlo (está en ${p.lugar})`;
+}
+
+function mensajeWa(p) {
+  const items = (p.items || []).map((i) => `- ${i.cant} x ${i.nombre} (${dinero(i.precio * i.cant)})`).join("\n");
+  let entrega;
+  if (p.entrega === "domicilio") entrega = `Te lo llevo a tu casa aquí en ${tienda.zonaEntrega}.`;
+  else if (p.entrega === "envio") entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, el envío se paga aparte. Te digo cuánto sale.`;
+  else entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, tendrías que pasar a buscarlo aquí en ${tienda.zonaEntrega}.`;
+  return `Hola ${p.cliente} 👋, te escribo de ${tienda.nombre} por tu pedido:\n${items}\nTotal: ${dinero(p.total)}\n\n${entrega}\nTarda más o menos ${tienda.diasEntrega} en llegar.\n\n¿Confirmas que lo quieres? Para pedirlo necesito el pago por transferencia.`;
+}
+
+// ----- Seguimiento (lo que ve el cliente) -----
+const linkSeguimiento = (id) => new URL("seguimiento.html?id=" + id, location.href).href;
+
+const ESTADO_TXT = {
+  nuevo: "recibido", confirmado: "confirmado", comprado: "comprado y en camino",
+  llego: `ya llegó a ${tienda.zonaEntrega}`, entregado: "entregado", cancelado: "cancelado"
+};
+
+function mensajeSeguimiento(p) {
+  let t = `Hola ${p.cliente} 👋, tu pedido de ${tienda.nombre} está: *${ESTADO_TXT[p.estado] || p.estado}*.\n\nMíralo aquí cuando quieras:\n${linkSeguimiento(p.id)}`;
+  if (p.estado === "llego") t += p.entrega === "domicilio" ? `\n\n¿A qué hora te lo llevo?` : `\n\nYa puedes pasar a buscarlo.`;
+  return t;
+}
+
+async function guardarSeguimiento(p) {
+  await setDoc(doc(db, "seguimiento", p.id), {
+    estado: p.estado,
+    rastreo: p.rastreo || "",
+    productos: (p.items || []).map((i) => `${i.cant} x ${i.nombre}`).join(", ").slice(0, 300),
+    actualizado: serverTimestamp()
+  });
+}
+
+function pintarPedidos() {
+  const cuenta = (e) => pedidos.filter((p) => p.estado === e).length;
+  const ganado = pedidos.filter((p) => p.estado === "entregado")
+    .reduce((s, p) => s + (p.items || []).reduce((a, i) => a + (i.precio - (Number(privado[i.id]?.costo) || 0)) * i.cant, 0), 0);
+  $("resumen").innerHTML = `
+    <div>Nuevos<b>${cuenta("nuevo")}</b></div>
+    <div>Por comprar<b>${cuenta("confirmado")}</b></div>
+    <div>En camino<b>${cuenta("comprado")}</b></div>
+    <div>Por entregar<b>${cuenta("llego")}</b></div>
+    <div>Ganancia entregada<b>${dinero(ganado)}</b></div>`;
+
+  const f = $("filtro").value;
+  const lista = pedidos.filter((p) =>
+    f === "todos" ? true : f === "activos" ? !["entregado", "cancelado"].includes(p.estado) : p.estado === f);
+
+  $("pedidos").innerHTML = lista.length ? lista.map((p) => {
+    const fecha = p.fecha?.toDate ? p.fecha.toDate().toLocaleString("es-DO", { dateStyle: "medium", timeStyle: "short" }) : "";
+    const costo = (p.items || []).reduce((a, i) => a + (Number(privado[i.id]?.costo) || 0) * i.cant, 0);
+    return `
+    <div class="caja pedido ${esc(p.estado)}">
+      <div class="cab">
+        <div><b>${esc(p.cliente)}</b> · ${esc(p.telefono)}<br><span class="chico">${esc(fecha)}</span></div>
+        <select data-estado="${esc(p.id)}" style="max-width:230px">
+          ${Object.entries(ESTADOS).map(([k, v]) => `<option value="${k}" ${p.estado === k ? "selected" : ""}>${v}</option>`).join("")}
+        </select>
+      </div>
+      <span class="etq">${esc(textoEntrega(p))}</span>
+      <ul>
+        ${(p.items || []).map((i) => {
+          const pr = privado[i.id];
+          return `<li>${i.cant} x ${esc(i.nombre)} — ${dinero(i.precio * i.cant)}
+            ${pr?.link ? ` · <a href="${esc(pr.link)}" target="_blank" rel="noopener">Comprar en ${esc(pr.origen)}</a>` : ""}</li>`;
+        }).join("")}
+      </ul>
+      ${p.nota ? `<p class="chico">📝 ${esc(p.nota)}</p>` : ""}
+      <p><b>Total: ${dinero(p.total)}</b> <span class="chico">· te cuesta ${dinero(costo)} ·</span>
+        <span class="ganancia">ganas ${dinero(p.total - costo)}</span></p>
+      <div class="fila">
+        <input data-rastreo="${esc(p.id)}" value="${esc(p.rastreo || "")}" placeholder="Número de rastreo (opcional)">
+        <button class="btn-sec" data-guardarrastreo="${esc(p.id)}">Guardar rastreo</button>
+      </div>
+      <div class="fila" style="justify-content:flex-start">
+        <a class="wa" style="flex:0 0 auto" target="_blank" rel="noopener"
+           href="https://wa.me/${telWa(p.telefono)}?text=${encodeURIComponent(mensajeWa(p))}">💬 Confirmar pedido</a>
+        <a class="wa" style="flex:0 0 auto;background:#128c7e" target="_blank" rel="noopener"
+           href="https://wa.me/${telWa(p.telefono)}?text=${encodeURIComponent(mensajeSeguimiento(p))}">📍 Enviar seguimiento</a>
+        <button class="btn-rojo" style="flex:0 0 auto" data-borrarp="${esc(p.id)}">Borrar</button>
+      </div>
+    </div>`;
+  }).join("") : `<p class="chico">No hay pedidos aquí.</p>`;
+}
+
+$("filtro").onchange = pintarPedidos;
+$("recargar").onclick = cargarTodo;
+
+$("pedidos").addEventListener("change", async (e) => {
+  const id = e.target.dataset.estado;
+  if (!id) return;
+  const p = pedidos.find((x) => x.id === id);
+  p.estado = e.target.value;
+  await updateDoc(doc(db, "pedidos", id), { estado: p.estado });
+  await guardarSeguimiento(p);
+  pintarPedidos();
+});
+
+$("pedidos").addEventListener("click", async (e) => {
+  const idR = e.target.dataset.guardarrastreo;
+  if (idR) {
+    const p = pedidos.find((x) => x.id === idR);
+    p.rastreo = document.querySelector(`[data-rastreo="${CSS.escape(idR)}"]`).value.trim().slice(0, 60);
+    await updateDoc(doc(db, "pedidos", idR), { rastreo: p.rastreo });
+    await guardarSeguimiento(p);
+    e.target.textContent = "✅ Guardado";
+    setTimeout(pintarPedidos, 900);
+    return;
+  }
+  const id = e.target.dataset.borrarp;
+  if (!id || !confirm("¿Borrar este pedido para siempre?")) return;
+  await deleteDoc(doc(db, "pedidos", id));
+  await deleteDoc(doc(db, "seguimiento", id));
+  pedidos = pedidos.filter((p) => p.id !== id);
+  pintarPedidos();
+});

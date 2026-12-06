@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Seguimiento de tu pedido</title>
+<link rel="stylesheet" href="estilos.css">
+<style>
+  .pasos { list-style: none; padding: 0; margin: 16px 0; }
+  .pasos li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; color: var(--gris); }
+  .pasos .bola { width: 28px; height: 28px; border-radius: 50%; background: var(--borde); color: #fff; display: grid; place-items: center; flex: 0 0 auto; font-size: .85rem; }
+  .pasos li.hecho { color: var(--texto); }
+  .pasos li.hecho .bola { background: var(--verde); }
+  .pasos li.actual { font-weight: 700; }
+  .pasos li.actual .bola { box-shadow: 0 0 0 4px #c8ecd8; }
+</style>
+</head>
+<body>
+<header class="top"><div><h1 id="nombreTienda">Tienda</h1><p>Seguimiento de tu pedido</p></div></header>
+<main style="max-width:520px">
+  <div class="caja" id="caja"><p class="chico">Buscando tu pedido...</p></div>
+  <p style="text-align:center"><a id="wa" class="wa" target="_blank" rel="noopener">💬 Preguntar por WhatsApp</a></p>
+</main>
+<script type="module" src="seguimiento.js"></script>
+</body>
+</html>

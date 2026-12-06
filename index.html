@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tienda</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+
+<header class="top">
+  <div>
+    <h1 id="nombreTienda">Tienda</h1>
+    <p id="lema"></p>
+  </div>
+  <button id="btnCarrito" class="btn-carrito">🛒 <span id="cuenta">0</span></button>
+</header>
+<div class="aviso" id="aviso"></div>
+
+<main>
+  <input id="buscar" class="buscar" type="search" placeholder="🔎 Buscar producto...">
+  <div id="grid" class="grid"><p class="vacio">Cargando productos...</p></div>
+</main>
+
+<!-- Carrito -->
+<div id="panel" class="panel oculto">
+  <div class="panel-caja">
+    <div class="panel-top"><h2>Tu carrito</h2><button class="x" id="cerrar" aria-label="Cerrar">✕</button></div>
+    <div id="lista"></div>
+    <p class="total">Total: <b id="total"></b></p>
+
+    <form id="form" class="form">
+      <h3>Tus datos</h3>
+      <input name="cliente" required maxlength="70" placeholder="Tu nombre">
+      <input name="telefono" required maxlength="20" inputmode="tel" placeholder="Tu WhatsApp (ej: 809-555-1234)">
+
+      <p class="label">¿Dónde estás?</p>
+      <label class="op"><input type="radio" name="zona" value="dentro" checked> <span id="txtDentro"></span></label>
+      <label class="op"><input type="radio" name="zona" value="fuera"> <span id="txtFuera"></span></label>
+
+      <div id="fuera" class="oculto">
+        <input name="lugar" maxlength="80" placeholder="¿En qué pueblo o sector? (ej: Buena Vista)">
+        <label class="op"><input type="radio" name="entrega" value="recoger" checked> <span id="txtRecoger"></span></label>
+        <label class="op"><input type="radio" name="entrega" value="envio"> Quiero envío (se paga aparte)</label>
+      </div>
+
+      <textarea name="nota" maxlength="300" placeholder="Nota: color, talla, etc. (opcional)"></textarea>
+      <p id="error" class="error"></p>
+      <button class="btn" id="enviar" type="submit">Enviar pedido</button>
+      <p class="chico">No pagas nada todavía. Te escribiremos por WhatsApp para confirmar tu pedido.</p>
+    </form>
+  </div>
+</div>
+
+<!-- Pedido enviado -->
+<div id="listo" class="panel panel-centro oculto">
+  <div class="panel-caja">
+    <h2>✅ ¡Pedido recibido!</h2>
+    <p>Te escribiremos por WhatsApp pronto para confirmar.</p>
+    <p><a id="linkSegui" class="btn" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener">📍 Ver mi pedido</a></p>
+    <p class="chico">Guarda ese link para ver por dónde va tu pedido.</p>
+    <p><a id="waListo" class="wa" target="_blank" rel="noopener">Escribir ahora por WhatsApp</a></p>
+    <button class="btn-sec" id="cerrarListo">Seguir viendo</button>
+  </div>
+</div>
+
+<script type="module" src="tienda.js"></script>
+</body>
+</html>

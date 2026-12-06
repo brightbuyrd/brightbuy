@@ -1,0 +1,24 @@
+// =====================================================
+//  CONFIGURACIÓN DE TU TIENDA  (solo edita este archivo)
+// =====================================================
+
+// 1) Pega aquí los datos de tu proyecto de Firebase
+//    (Firebase > Configuración del proyecto > Tus apps > Web)
+export const firebaseConfig = {
+  apiKey: "AIzaSyCp6ZHGPurQpEOJLMs40pxDA6ydnv5Ri94",
+  authDomain: "mitienda-6400b.firebaseapp.com",
+  projectId: "mitienda-6400b",
+  storageBucket: "mitienda-6400b.firebasestorage.app",
+  messagingSenderId: "355225709511",
+  appId: "1:355225709511:web:3f9f9fec3cee9df278c7e2"
+};
+
+// 2) Datos de tu tienda
+export const tienda = {
+  nombre: "BrightBuy",
+  lema: "Productos de Amazon, Temu y Shein, entregados en Jarabacoa",
+  whatsapp: "18493941221",     // tu número: 1 + número, sin espacios ni guiones
+  moneda: "RD$",
+  zonaEntrega: "Jarabacoa",    // donde tú entregas a domicilio
+  diasEntrega: "10 a 15 días"  // lo que tarda en llegar más o menos
+};

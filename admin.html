@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Administrador</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+
+<header class="top">
+  <div><h1>Administrador</h1><p id="nombreTienda"></p></div>
+  <button id="salir" class="btn-carrito oculto">Salir</button>
+</header>
+
+<!-- Login -->
+<div id="login" class="login">
+  <h2 style="margin-top:0">Entrar</h2>
+  <form id="formLogin">
+    <input id="correo" type="email" required placeholder="Tu correo">
+    <input id="clave" type="password" required placeholder="Tu contraseña">
+    <p id="errLogin" class="error"></p>
+    <button class="btn" style="width:100%">Entrar</button>
+  </form>
+</div>
+
+<main id="app" class="oculto">
+  <div class="tabs">
+    <button class="tab activa" data-tab="pedidos">📦 Pedidos</button>
+    <button class="tab" data-tab="productos">🛍️ Productos</button>
+    <a class="tab" href="./" target="_blank" style="text-decoration:none;color:inherit">👀 Ver tienda</a>
+  </div>
+
+  <!-- PEDIDOS -->
+  <section id="tab-pedidos">
+    <div class="resumen" id="resumen"></div>
+    <div class="fila" style="margin-bottom:12px">
+      <select id="filtro">
+        <option value="activos">Pendientes (sin entregar)</option>
+        <option value="todos">Todos</option>
+        <option value="nuevo">Nuevos</option>
+        <option value="confirmado">Confirmados</option>
+        <option value="comprado">Ya los compré</option>
+        <option value="llego">Ya llegaron</option>
+        <option value="entregado">Entregados</option>
+        <option value="cancelado">Cancelados</option>
+      </select>
+      <button class="btn-sec" id="recargar">↻ Actualizar</button>
+    </div>
+    <div id="pedidos"></div>
+  </section>
+
+  <!-- PRODUCTOS -->
+  <section id="tab-productos" class="oculto">
+    <div class="caja">
+      <h2>Agregar producto con link</h2>
+      <div class="fila">
+        <input id="link" placeholder="Pega aquí el link de Amazon, Temu, Shein...">
+        <button class="btn" id="traer">Traer datos</button>
+      </div>
+      <p id="msgTraer" class="chico"></p>
+
+      <div id="nuevo" class="oculto">
+        <div class="vista">
+          <img id="vistaImg" alt="">
+          <div style="flex:1">
+            <input id="pNombre" maxlength="120" placeholder="Nombre que verán los clientes">
+            <input id="pImagen" placeholder="Link de la foto (si no salió sola)">
+          </div>
+        </div>
+        <div class="fila">
+          <div><span class="chico">Te cuesta (con envío y casillero)</span><input id="pCosto" type="number" min="0" step="1" placeholder="Ej: 900"></div>
+          <div><span class="chico">Precio de venta</span><input id="pPrecio" type="number" min="0" step="1" placeholder="Ej: 1500"></div>
+        </div>
+        <p>Ganancia: <span id="pGanancia" class="ganancia">—</span></p>
+        <textarea id="pDesc" maxlength="500" placeholder="Descripción corta (opcional)"></textarea>
+        <button class="btn" id="guardar">Guardar producto</button>
+        <button class="btn-sec" id="cancelarNuevo">Cancelar</button>
+      </div>
+    </div>
+
+    <div class="caja">
+      <h2>Mis productos (<span id="numProd">0</span>)</h2>
+      <div id="productos"></div>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="admin.js"></script>
+</body>
+</html>

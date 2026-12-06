@@ -1,0 +1,69 @@
+CÓMO PONER TU TIENDA GRATIS
+============================
+
+Tu tienda usa 2 cosas gratis:
+- GitHub Pages: donde vive la página.
+- Firebase: donde se guardan productos y pedidos. El plan gratis no pide tarjeta.
+
+
+PARTE 1 - FIREBASE (guardar productos y pedidos)
+------------------------------------------------
+1. Entra a https://console.firebase.google.com con tu cuenta de Google.
+2. "Crear proyecto". Ponle un nombre (ej: mitienda). Google Analytics: desactívalo.
+3. En el menú: "Firestore Database" > "Crear base de datos"
+   > modo producción > ubicación la más cercana (us-east) > Crear.
+4. En Firestore, pestaña "Reglas": borra todo, pega lo de "reglas-firebase.txt".
+   CAMBIA "TU_CORREO@gmail.com" por tu correo. Luego "Publicar".
+5. En el menú: "Authentication" > "Comenzar" > "Correo electrónico/contraseña" > Activar > Guardar.
+6. En Authentication > pestaña "Usuarios" > "Agregar usuario".
+   Pon EL MISMO correo del paso 4 y una contraseña. Con eso entras al administrador.
+7. Engranaje (arriba a la izquierda) > "Configuración del proyecto" > abajo, "Tus apps"
+   > botón web  </>  > ponle un nombre > Registrar.
+   Te sale un código con apiKey, authDomain, etc. Copia esos valores.
+8. Abre "config.js" con el Bloc de notas y pega cada valor donde dice "PEGA_AQUI".
+   Ahí mismo cambia el nombre de tu tienda y tu número de WhatsApp.
+
+
+PARTE 2 - GITHUB PAGES (publicar la página)
+-------------------------------------------
+1. Crea una cuenta en https://github.com
+2. Botón "+" > "New repository". Nombre: tienda. Público. "Create repository".
+3. Toca "uploading an existing file" y arrastra TODOS los archivos
+   (menos INSTRUCCIONES.txt y reglas-firebase.txt, esos no hacen falta). "Commit changes".
+4. En el repositorio: "Settings" > "Pages" > Branch: "main" > Save.
+5. Espera 1 o 2 minutos. Tu tienda queda en:
+      https://TUUSUARIO.github.io/tienda/
+   Tu administrador:
+      https://TUUSUARIO.github.io/tienda/admin.html
+6. IMPORTANTE: vuelve a Firebase > Authentication > "Configuración"
+   > "Dominios autorizados" > "Agregar dominio" > pon:  TUUSUARIO.github.io
+
+
+CÓMO SE USA
+-----------
+AGREGAR PRODUCTO:
+  Admin > Productos > pega el link > "Traer datos".
+  Revisa el nombre, pon lo que te cuesta y tu precio de venta > Guardar.
+  Si la foto no sale sola: abre el producto, mantén presionada la foto,
+  "Copiar dirección de imagen" y pégala en el campo de la foto.
+  (Amazon a veces bloquea esto. Temu y Shein suelen funcionar mejor.
+  Solo se puede traer datos unas 50 veces al día gratis.)
+
+CUANDO LLEGA UN PEDIDO:
+  1. Admin > Pedidos. Toca "Escribir por WhatsApp" (el mensaje ya va escrito).
+  2. Si paga, cambia el estado a "Confirmado".
+  3. Toca "Comprar en Amazon/Temu/Shein" (link al producto original), cómpralo
+     y cambia a "Ya lo compré".
+  4. Cuando llegue: "Ya llegó". Cuando lo entregues: "Entregado".
+
+SEGUIMIENTO DEL PAQUETE:
+  - Cada vez que cambias el estado, la página del cliente se actualiza sola.
+  - Cuando la tienda (Amazon, Temu...) te da el número de rastreo, pégalo en
+    "Número de rastreo" y toca "Guardar rastreo".
+  - Toca "Enviar seguimiento" y le llega al cliente por WhatsApp el link
+    para que vea por dónde va su pedido.
+  - OJO: si lo mandas a un casillero, el rastreo de Amazon/Temu solo llega
+    hasta el casillero. Después pon el rastreo del casillero, o solo usa
+    los estados ("Ya llegó", etc.).
+
+Los clientes NUNCA ven el link original ni lo que te cuesta. Solo tú.
