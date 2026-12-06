@@ -22,6 +22,11 @@ export const tienda = {
   zonaEntrega: "Jarabacoa",    // donde tú entregas a domicilio
   diasEntrega: "10 a 15 días",  // lo que tarda en llegar más o menos
 
+  // PayPal: tu nombre de PayPal.me (lo que va después de paypal.me/)
+  // Déjalo vacío "" para no mostrar el botón de PayPal
+  paypalMe: "FrancysF545",
+  comisionPaypal: 6,     // % que se le suma al cliente que paga con PayPal
+
   // Calculadora (se pueden cambiar también desde el admin)
   tasaDolar: 63,         // RD$ por cada dólar
   casilleroLibra: 183,   // lo que cobra BM Cargo por libra, todo incluido

@@ -1,4 +1,4 @@
-import { db, configurado, esc, dinero, FOTO_VACIA } from "./firebase.js";
+import { db, configurado, esc, dinero, FOTO_VACIA, linkPaypal } from "./firebase.js";
 import { tienda } from "./config.js";
 import { collection, getDocs, query, where, addDoc, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -124,6 +124,14 @@ $("form").addEventListener("submit", async (e) => {
     const ref = await addDoc(collection(db, "pedidos"), pedido);
     const segui = new URL("seguimiento.html?id=" + ref.id, location.href).href;
     $("linkSegui").href = segui;
+    const pp = linkPaypal(pedido.total);
+    $("pagoPaypal").classList.toggle("oculto", !pp);
+    if (pp) {
+      $("btnPaypal").href = pp.url;
+      $("montoPaypal").textContent = "US$ " + pp.usd.toFixed(2);
+      $("notaPaypal").textContent =
+        `Incluye ${tienda.comisionPaypal ?? 6}% de comisión de PayPal. Si prefieres pagar por transferencia en pesos (${dinero(pedido.total)}), te lo decimos por WhatsApp.`;
+    }
     carrito = []; guardar(); pintarCarrito(); $("form").reset(); $("fuera").classList.add("oculto");
     $("panel").classList.add("oculto");
     $("waListo").href = `https://wa.me/${tienda.whatsapp}?text=` +

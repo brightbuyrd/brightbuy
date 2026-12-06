@@ -1,4 +1,4 @@
-import { db, auth, configurado, esc, dinero, telWa, FOTO_VACIA } from "./firebase.js";
+import { db, auth, configurado, esc, dinero, telWa, FOTO_VACIA, linkPaypal } from "./firebase.js";
 import { tienda } from "./config.js";
 import { collection, getDocs, doc, query, orderBy, updateDoc, deleteDoc, writeBatch, serverTimestamp, setDoc }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -290,7 +290,8 @@ function mensajeWa(p) {
   if (p.entrega === "domicilio") entrega = `Te lo llevo a tu casa aquí en ${tienda.zonaEntrega}.`;
   else if (p.entrega === "envio") entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, el envío se paga aparte. Te digo cuánto sale.`;
   else entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, tendrías que pasar a buscarlo aquí en ${tienda.zonaEntrega}.`;
-  return `Hola ${p.cliente} 👋, te escribo de ${tienda.nombre} por tu pedido:\n${items}\nTotal: ${dinero(p.total)}\n\n${entrega}\nTarda más o menos ${tienda.diasEntrega} en llegar.\n\n¿Confirmas que lo quieres? Para pedirlo necesito el pago por transferencia.`;
+  return `Hola ${p.cliente} 👋, te escribo de ${tienda.nombre} por tu pedido:\n${items}\nTotal: ${dinero(p.total)}\n\n${entrega}\nTarda más o menos ${tienda.diasEntrega} en llegar.\n\n¿Confirmas que lo quieres? Para pedirlo necesito el pago:\n• Transferencia: ${dinero(p.total)}` +
+    (linkPaypal(p.total) ? `\n• PayPal o tarjeta: US$ ${linkPaypal(p.total).usd.toFixed(2)} aquí 👉 ${linkPaypal(p.total).url}` : "");
 }
 
 // ----- Seguimiento (lo que ve el cliente) -----
