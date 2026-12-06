@@ -81,16 +81,32 @@ function pintarCarrito() {
 }
 
 // ---------- Forma de pago ----------
-const metodo = () => (linkPaypal(1) && $("form").metodo?.value === "paypal") ? "paypal" : "transferencia";
+const metodo = () => {
+  const v = $("form").metodo?.value;
+  if (v === "toke" && tienda.tokeQr) return "toke";
+  if (v === "paypal" && linkPaypal(1)) return "paypal";
+  return "transferencia";
+};
+// Esconder las opciones que no estén configuradas y marcar la primera disponible
+function metodoInicial() {
+  $("opToke").classList.toggle("oculto", !tienda.tokeQr);
+  $("opPaypal").classList.toggle("oculto", !linkPaypal(1));
+  const primero = tienda.tokeQr ? "toke" : linkPaypal(1) ? "paypal" : "transferencia";
+  const r = document.querySelector(`input[name="metodo"][value="${primero}"]`);
+  if (r) r.checked = true;
+}
+if (tienda.tokeQr) $("imgToke").src = tienda.tokeQr;
+if (tienda.tokeLink) { $("abrirToke").href = tienda.tokeLink; $("abrirToke").classList.remove("oculto"); }
 function textoBoton() {
   const total = carrito.reduce((s, i) => s + i.precio * i.cant, 0);
   const pp = linkPaypal(total);
-  $("metodos").classList.toggle("oculto", !pp);
-  if (pp) {
-    $("usdCarrito").textContent = "US$ " + pp.usd.toFixed(2);
-    $("rdCarrito").textContent = dinero(total);
-  }
-  if (metodo() === "paypal") {
+  $("metodos").classList.toggle("oculto", !pp && !tienda.tokeQr);
+  if (pp) $("usdCarrito").textContent = "US$ " + pp.usd.toFixed(2);
+  document.querySelectorAll(".rdTotal").forEach((b) => b.textContent = dinero(total));
+  if (metodo() === "toke") {
+    $("enviar").textContent = `Pedir y pagar con Toke`;
+    $("notaEnviar").textContent = `Después de pedir te sale el código QR para pagar ${dinero(total)}.`;
+  } else if (metodo() === "paypal") {
     $("enviar").textContent = `Pedir y pagar US$ ${pp.usd.toFixed(2)}`;
     $("notaEnviar").textContent = `Se abre PayPal para pagar con tu cuenta o con tarjeta. Incluye ${tienda.comisionPaypal ?? 6}% de comisión de PayPal.`;
   } else {
@@ -135,7 +151,7 @@ $("form").addEventListener("submit", async (e) => {
     zona: fuera ? "fuera" : "dentro",
     lugar,
     entrega: fuera ? String(f.get("entrega")) : "domicilio",
-    nota: ((pago === "paypal" ? "💳 Paga por PayPal. " : "🏦 Paga por transferencia. ") + notaCliente).slice(0, 300),
+    nota: (({ toke: "📱 Paga por Toke. ", paypal: "💳 Paga por PayPal. " }[pago] || "🏦 Paga por transferencia. ") + notaCliente).slice(0, 300),
     items: carrito.map((i) => ({ id: i.id, nombre: i.nombre, precio: i.precio, cant: i.cant })),
     total: carrito.reduce((s, i) => s + i.precio * i.cant, 0),
     estado: "nuevo",
@@ -159,10 +175,15 @@ $("form").addEventListener("submit", async (e) => {
       $("notaPaypal").textContent =
         `Incluye ${tienda.comisionPaypal ?? 6}% de comisión de PayPal. Si prefieres pagar por transferencia en pesos (${dinero(pedido.total)}), te lo decimos por WhatsApp.`;
     }
-    carrito = []; guardar(); pintarCarrito(); $("form").reset(); $("fuera").classList.add("oculto");
+    $("pagoToke").classList.toggle("oculto", pago !== "toke");
+    if (pago === "toke") { $("montoToke").textContent = dinero(pedido.total); $("montoToke2").textContent = dinero(pedido.total); }
+    carrito = []; guardar(); $("form").reset(); metodoInicial(); pintarCarrito(); $("fuera").classList.add("oculto");
     $("panel").classList.add("oculto");
+    $("waListo").textContent = pago === "toke" ? "📸 Enviar comprobante por WhatsApp" : "Escribir ahora por WhatsApp";
     $("waListo").href = `https://wa.me/${tienda.whatsapp}?text=` +
-      encodeURIComponent(`Hola, acabo de hacer un pedido en ${tienda.nombre} a nombre de ${cliente}.\nSeguimiento: ${segui}`);
+      encodeURIComponent(pago === "toke"
+        ? `Hola, hice un pedido en ${tienda.nombre} a nombre de ${cliente} y ya pagué ${dinero(pedido.total)} por Toke. Aquí va el comprobante 👇\nSeguimiento: ${segui}`
+        : `Hola, acabo de hacer un pedido en ${tienda.nombre} a nombre de ${cliente}.\nSeguimiento: ${segui}`);
     $("listo").classList.remove("oculto");
   } catch (err) {
     console.error(err);
@@ -172,5 +193,6 @@ $("form").addEventListener("submit", async (e) => {
   $("enviar").disabled = false; textoBoton();
 });
 
+metodoInicial();
 pintarCarrito();
 cargar();

@@ -22,6 +22,12 @@ export const tienda = {
   zonaEntrega: "Jarabacoa",    // donde tú entregas a domicilio
   diasEntrega: "10 a 15 días",  // lo que tarda en llegar más o menos
 
+  // Toke: nombre del archivo de tu código QR (súbelo a GitHub junto con los demás)
+  // Déjalo vacío "" para no mostrar Toke
+  tokeQr: "toke-qr.png",
+  // Link que va dentro de tu QR (abre la app Toke directo en el celular)
+  tokeLink: "https://toke.do/toke/deeplinking?_smtype=3&_dl=cobroQR&_p=00020101021126540010toke.do.qr0136019fa93b-32fe-7243-9f1b-c173ff2e5f27520400005802DO5917FRANCYS+FERNANDEZ6013SANTO+DOMINGO6304F639",
+
   // PayPal: tu nombre de PayPal.me (lo que va después de paypal.me/)
   // Déjalo vacío "" para no mostrar el botón de PayPal
   paypalMe: "FrancysF545",

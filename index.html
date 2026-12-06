@@ -48,8 +48,9 @@
 
       <div id="metodos" class="oculto">
         <p class="label">¿Cómo vas a pagar?</p>
-        <label class="op"><input type="radio" name="metodo" value="paypal" checked> 💳 PayPal o tarjeta · <b id="usdCarrito"></b></label>
-        <label class="op"><input type="radio" name="metodo" value="transferencia"> 🏦 Transferencia en pesos · <b id="rdCarrito"></b></label>
+        <label class="op" id="opToke"><input type="radio" name="metodo" value="toke"> 📱 Toke · <b class="rdTotal"></b> <span class="chico">(sin comisión)</span></label>
+        <label class="op" id="opPaypal"><input type="radio" name="metodo" value="paypal"> 💳 PayPal · <b id="usdCarrito"></b></label>
+        <label class="op"><input type="radio" name="metodo" value="transferencia"> 🏦 Transferencia en pesos · <b class="rdTotal"></b></label>
       </div>
 
       <p id="error" class="error"></p>
@@ -64,6 +65,17 @@
   <div class="panel-caja">
     <h2>✅ ¡Pedido recibido!</h2>
     <p>Te escribiremos por WhatsApp pronto para confirmar.</p>
+    <div id="pagoToke" class="oculto" style="background:#fff0f6;border-radius:12px;padding:12px;margin:10px 0">
+      <p style="margin:0 0 4px"><b>📱 Paga con Toke</b></p>
+      <p style="margin:0 0 8px;font-size:1.05rem">Monto a pagar: <b id="montoToke" style="font-size:1.3rem;color:#6a2bd9"></b></p>
+      <a id="abrirToke" target="_blank" rel="noopener" class="oculto"
+         style="display:inline-block;background:#6a2bd9;color:#fff;font-weight:700;padding:11px 18px;border-radius:24px;text-decoration:none;margin-bottom:8px">
+        Abrir Toke y pagar</a>
+      <p class="chico" style="margin:4px 0">O escanea este código con Toke, App Popular o Qik:</p>
+      <img id="imgToke" alt="Código QR de Toke" style="width:200px;max-width:100%;border-radius:10px;background:#fff">
+      <p class="chico" style="margin:6px 0">⚠️ Escribe el monto exacto: <b id="montoToke2"></b></p>
+      <p class="chico" style="margin:0"><b>Cuando pagues, mándanos la captura del pago por WhatsApp 👇</b></p>
+    </div>
     <div id="pagoPaypal" class="oculto" style="background:#f3f7ff;border-radius:12px;padding:12px;margin:10px 0">
       <p style="margin:0 0 8px"><b>Termina tu pago en PayPal.</b> Si no se abrió, toca aquí:</p>
       <a id="btnPaypal" target="_blank" rel="noopener"

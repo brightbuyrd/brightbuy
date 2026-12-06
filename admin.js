@@ -290,7 +290,9 @@ function mensajeWa(p) {
   if (p.entrega === "domicilio") entrega = `Te lo llevo a tu casa aquí en ${tienda.zonaEntrega}.`;
   else if (p.entrega === "envio") entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, el envío se paga aparte. Te digo cuánto sale.`;
   else entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, tendrías que pasar a buscarlo aquí en ${tienda.zonaEntrega}.`;
-  return `Hola ${p.cliente} 👋, te escribo de ${tienda.nombre} por tu pedido:\n${items}\nTotal: ${dinero(p.total)}\n\n${entrega}\nTarda más o menos ${tienda.diasEntrega} en llegar.\n\n¿Confirmas que lo quieres? Para pedirlo necesito el pago:\n• Transferencia: ${dinero(p.total)}` +
+  return `Hola ${p.cliente} 👋, te escribo de ${tienda.nombre} por tu pedido:\n${items}\nTotal: ${dinero(p.total)}\n\n${entrega}\nTarda más o menos ${tienda.diasEntrega} en llegar.\n\n¿Confirmas que lo quieres? Para pedirlo necesito el pago:` +
+    (tienda.tokeQr ? `\n• Toke: ${dinero(p.total)} (sin comisión, te paso el código QR)` : "") +
+    `\n• Transferencia: ${dinero(p.total)}` +
     (linkPaypal(p.total) ? `\n• PayPal o tarjeta: US$ ${linkPaypal(p.total).usd.toFixed(2)} aquí 👉 ${linkPaypal(p.total).url}` : "");
 }
 
