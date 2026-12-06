@@ -77,7 +77,28 @@ function pintarCarrito() {
       </div>
     </div>`).join("") : `<p class="chico">Tu carrito está vacío.</p>`;
   $("form").classList.toggle("oculto", !carrito.length);
+  textoBoton();
 }
+
+// ---------- Forma de pago ----------
+const metodo = () => (linkPaypal(1) && $("form").metodo?.value === "paypal") ? "paypal" : "transferencia";
+function textoBoton() {
+  const total = carrito.reduce((s, i) => s + i.precio * i.cant, 0);
+  const pp = linkPaypal(total);
+  $("metodos").classList.toggle("oculto", !pp);
+  if (pp) {
+    $("usdCarrito").textContent = "US$ " + pp.usd.toFixed(2);
+    $("rdCarrito").textContent = dinero(total);
+  }
+  if (metodo() === "paypal") {
+    $("enviar").textContent = `Pedir y pagar US$ ${pp.usd.toFixed(2)}`;
+    $("notaEnviar").textContent = `Se abre PayPal para pagar con tu cuenta o con tarjeta. Incluye ${tienda.comisionPaypal ?? 6}% de comisión de PayPal.`;
+  } else {
+    $("enviar").textContent = "Enviar pedido";
+    $("notaEnviar").textContent = "Te escribiremos por WhatsApp con los datos para la transferencia.";
+  }
+}
+document.querySelectorAll('input[name="metodo"]').forEach((r) => r.addEventListener("change", textoBoton));
 
 // ---------- Eventos ----------
 $("buscar").addEventListener("input", pintar);
@@ -107,24 +128,30 @@ $("form").addEventListener("submit", async (e) => {
   if (telefono.replace(/\D/g, "").length < 10) { $("error").textContent = "Escribe un número de WhatsApp válido."; return; }
   if (fuera && !lugar) { $("error").textContent = "Dinos en qué pueblo o sector estás."; return; }
 
+  const pago = metodo();
+  const notaCliente = String(f.get("nota") || "").trim();
   const pedido = {
     cliente, telefono,
     zona: fuera ? "fuera" : "dentro",
     lugar,
     entrega: fuera ? String(f.get("entrega")) : "domicilio",
-    nota: String(f.get("nota") || "").trim(),
+    nota: ((pago === "paypal" ? "💳 Paga por PayPal. " : "🏦 Paga por transferencia. ") + notaCliente).slice(0, 300),
     items: carrito.map((i) => ({ id: i.id, nombre: i.nombre, precio: i.precio, cant: i.cant })),
     total: carrito.reduce((s, i) => s + i.precio * i.cant, 0),
     estado: "nuevo",
     fecha: serverTimestamp()
   };
 
+  // Abrimos la pestaña de PayPal ya (si se abre después, el navegador la bloquea)
+  const ventana = pago === "paypal" ? window.open("", "_blank") : null;
+
   $("enviar").disabled = true; $("enviar").textContent = "Enviando...";
   try {
     const ref = await addDoc(collection(db, "pedidos"), pedido);
     const segui = new URL("seguimiento.html?id=" + ref.id, location.href).href;
     $("linkSegui").href = segui;
-    const pp = linkPaypal(pedido.total);
+    const pp = pago === "paypal" ? linkPaypal(pedido.total) : null;
+    if (pp && ventana) ventana.location.href = pp.url;
     $("pagoPaypal").classList.toggle("oculto", !pp);
     if (pp) {
       $("btnPaypal").href = pp.url;
@@ -139,9 +166,10 @@ $("form").addEventListener("submit", async (e) => {
     $("listo").classList.remove("oculto");
   } catch (err) {
     console.error(err);
+    if (ventana) ventana.close();
     $("error").textContent = "No se pudo enviar. Intenta de nuevo.";
   }
-  $("enviar").disabled = false; $("enviar").textContent = "Enviar pedido";
+  $("enviar").disabled = false; textoBoton();
 });
 
 pintarCarrito();
