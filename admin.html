@@ -28,6 +28,7 @@
 <main id="app" class="oculto">
   <div class="tabs">
     <button class="tab activa" data-tab="pedidos">📦 Pedidos</button>
+    <button class="tab" data-tab="chats">💬 Chats <span id="numChats"></span></button>
     <button class="tab" data-tab="productos">🛍️ Productos</button>
     <button class="tab" data-tab="reportes">📋 Reportes y errores <span id="numReportes"></span></button>
     <a class="tab" href="./" target="_blank" style="text-decoration:none;color:inherit">👀 Ver tienda</a>
@@ -50,6 +51,17 @@
       <button class="btn-sec" id="recargar">↻ Actualizar</button>
     </div>
     <div id="pedidos"></div>
+  </section>
+
+  <!-- CHATS -->
+  <section id="tab-chats" class="oculto">
+    <p class="chico" style="margin-top:0" id="horarioAdmin"></p>
+    <div class="chats-wrap">
+      <div class="chats-lista" id="chatsLista"><p class="chico">Cargando...</p></div>
+      <div class="chats-conv caja" id="chatConv">
+        <p class="chico">Escoge un chat de la lista 👈</p>
+      </div>
+    </div>
   </section>
 
   <!-- REPORTES -->

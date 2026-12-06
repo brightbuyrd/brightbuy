@@ -1,59 +1,76 @@
 // =====================================================
-//  ASISTENTE AUTOMÁTICO (Contáctanos)
-//  Responde preguntas comunes. Si no sabe, le pide nombre y número
-//  al cliente y lo guarda en el admin (pestaña "Reportes y errores").
+//  CHAT (Contáctanos)
+//  - En horario (config.js > horario): chat en vivo contigo. El asistente
+//    contesta lo fácil al instante y te avisa cuando hace falta una persona.
+//  - Fuera de horario: responde el asistente. Si no sabe o es importante,
+//    pide nombre y número y te llega a "Reportes y errores" en el admin.
 //  Para cambiar respuestas, edita la lista RESPUESTAS de abajo.
 // =====================================================
 import { db, auth, configurado, esc, dinero } from "./firebase.js";
 import { tienda } from "./config.js";
-import { collection, getDocs, getDoc, doc, query, where, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, getDocs, getDoc, doc, query, where, orderBy, addDoc, setDoc, onSnapshot, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const T = tienda;
 const zona = T.zonaEntrega;
-const pagos = [T.tokeQr && "📱 <b>Toke</b> (sin comisión)", T.paypalMe && "💳 <b>PayPal</b>", "🏦 <b>Transferencia</b>"].filter(Boolean);
+const H = T.horario || { abre: 8, cierra: 17, dias: [0, 1, 2, 3, 4, 5, 6] };
+const hora12 = (h) => `${h % 12 || 12}${h < 12 ? " am" : " pm"}`;
+const textoHorario = `${hora12(H.abre)} a ${hora12(H.cierra)}`;
+const pagos = [T.tokeQr && "📱 Toke (sin comisión)", T.paypalMe && "💳 PayPal", "🏦 Transferencia"].filter(Boolean);
 
-// Cada respuesta: palabras que la activan + lo que contesta
+export function enHorario() {
+  const ahora = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Santo_Domingo" }));
+  return H.dias.includes(ahora.getDay()) && ahora.getHours() >= H.abre && ahora.getHours() < H.cierra;
+}
+
+// Respuestas del asistente. "avisar": te avisa en el admin. "pedirDatos": pide número (fuera de horario).
+// En los textos: **negrita**, salto de línea con \n, y [Mi cuenta] se vuelve link.
 const RESPUESTAS = [
   { id: "saludo", claves: ["hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "saludos", "klk", "hey", "que tal"],
-    texto: () => `¡Hola! 👋 Soy el asistente de <b>${esc(T.nombre)}</b>. ¿En qué te ayudo?` },
+    texto: () => `¡Hola! 👋 ¿En qué te ayudo?` },
 
   { id: "tiempo", claves: ["cuanto tarda", "cuando llega", "dias", "demora", "tiempo", "rapido", "cuanto dura", "llega"],
-    texto: () => `Los pedidos tardan más o menos <b>${esc(T.diasEntrega)}</b> en llegar. 📦<br>Puedes ver por dónde va tu pedido en <a href="mi-cuenta.html">Mi cuenta</a>.` },
+    texto: () => `Los pedidos tardan más o menos **${T.diasEntrega}** en llegar. 📦\nPuedes ver por dónde va el tuyo en [Mi cuenta].` },
 
   { id: "zona", claves: ["envio", "envian", "llevan", "delivery", "domicilio", "entregan", "buena vista", "constanza", "la vega", "santiago", "manabao", "afuera", "fuera", "donde entregan", "zona", "recoger", "buscar"],
-    texto: () => `🏠 En <b>${esc(zona)}</b> te lo llevamos a tu casa.<br>🚚 Si estás <b>fuera de ${esc(zona)}</b> (Buena Vista, La Vega, etc.) puedes <b>pasar a buscarlo</b> aquí o pagar un <b>envío aparte</b>. Te decimos el costo por WhatsApp.` },
+    texto: () => `🏠 En **${zona}** te lo llevamos a tu casa.\n🚚 Si estás **fuera de ${zona}** (Buena Vista, La Vega, etc.) puedes **pasar a buscarlo** aquí o pagar un **envío aparte**. Te decimos el costo por este chat.` },
 
   { id: "pago", claves: ["pagar", "pago", "toke", "paypal", "transferencia", "tarjeta", "deposito", "metodo", "como pago", "formas de pago"],
-    texto: () => `Puedes pagar con:<br>${pagos.join("<br>")}<br><br>Lo escoges en el carrito antes de enviar el pedido. ⚠️ Compramos tu producto <b>después</b> de confirmar el pago.` },
+    texto: () => `Puedes pagar con:\n${pagos.join("\n")}\n\nLo escoges en el carrito. ⚠️ Pedimos tu producto **después** de confirmar el pago.` },
 
   { id: "efectivo", claves: ["efectivo", "contra entrega", "cuando llegue", "al recibir", "pago al recibir"],
-    texto: () => `Como traemos el producto <b>por encargo</b>, necesitamos el pago antes de pedirlo. 🙏 Puedes pagar con ${pagos.map((p) => p.replace(/<[^>]+>/g, "")).join(", ")}.` },
+    texto: () => `Como traemos el producto **por encargo**, necesitamos el pago antes de pedirlo. 🙏 Puedes pagar con ${pagos.join(", ")}.` },
+
+  { id: "yapague", claves: ["ya pague", "ya te pague", "ya hice el pago", "transferi", "comprobante", "ya deposite", "pague"],
+    texto: () => `¡Gracias! 🙌 Vamos a verificar tu pago y te confirmamos por aquí y en [Mi cuenta].`, avisar: true },
 
   { id: "pedido", claves: ["mi pedido", "donde esta", "seguimiento", "rastreo", "estado", "ya llego", "rastrear", "tracking", "pedido"],
-    texto: () => auth?.currentUser
-      ? `Mira todos tus pedidos y su estado aquí 👉 <a href="mi-cuenta.html">Mis pedidos</a> 📦`
-      : `Si hiciste el pedido con tu cuenta, míralo en 👉 <a href="mi-cuenta.html">Mi cuenta</a>.<br>Si no, usa el link de seguimiento que te salió al pedir.` },
+    texto: () => `Mira tus pedidos y su estado en [Mi cuenta]. 📦\nSi pediste sin cuenta, usa el link de seguimiento que te salió al pedir.` },
 
   { id: "cancelar", claves: ["cancelar", "cancelo", "ya no lo quiero", "anular", "arrepenti"],
-    texto: () => `Puedes cancelar tu pedido tú mismo en 👉 <a href="mi-cuenta.html">Mi cuenta</a> mientras diga <b>"Recibido"</b>.<br>Si ya lo pagaste o ya lo compramos, dime "tengo un problema" y te contactamos.` },
+    texto: () => `Puedes cancelar tu pedido en [Mi cuenta] mientras diga **"Recibido"**.\nSi ya lo pagaste o ya lo compramos, cuéntanos aquí y lo vemos.`, avisar: true },
 
   { id: "devolucion", claves: ["devolver", "devolucion", "garantia", "danado", "roto", "malo", "no funciona", "defecto", "reembolso", "cambio", "problema", "error", "falla", "queja", "reportar"],
-    texto: () => `Lamento eso 😔. Déjame tus datos y te contactamos para resolverlo. 🤝`, pedirDatos: "problema" },
+    texto: () => `Lamento eso 😔. Cuéntame qué pasó y con cuál pedido, y lo resolvemos.`, avisar: true, pedirDatos: "problema" },
 
   { id: "encargo", claves: ["encargo", "pueden traer", "me traen", "otro producto", "no esta", "amazon", "temu", "shein", "aliexpress", "link", "consiguen", "tienen"],
-    texto: () => `¿Buscas algo que no está en la tienda? 🔎 Déjame tus datos y te contactamos con el precio. Si tienes el link del producto, pégalo aquí en el chat antes.`, pedirDatos: "encargo" },
+    texto: () => `¿Buscas algo que no está en la tienda? 🔎 Pega aquí el **link** o dime qué producto es, y te decimos el precio.`, avisar: true, pedirDatos: "encargo" },
 
   { id: "seguro", claves: ["seguro", "confiable", "estafa", "real", "confio", "fraude", "es verdad", "legit"],
-    texto: () => `Sí, es seguro ✅. Te escribimos por WhatsApp para confirmar cada pedido, puedes ver el estado en <a href="mi-cuenta.html">Mi cuenta</a>, y en ${esc(zona)} te lo entregamos en persona.` },
+    texto: () => `Sí, es seguro ✅. Confirmamos cada pedido contigo, puedes ver el estado en [Mi cuenta], y en ${zona} te lo entregamos en persona.` },
 
   { id: "cuenta", claves: ["cuenta", "registrar", "registro", "contrasena", "clave", "iniciar sesion", "entrar", "login"],
-    texto: () => `Crea tu cuenta o entra en 👉 <a href="mi-cuenta.html">Mi cuenta</a>. Si olvidaste la contraseña, ahí mismo toca <b>"¿Olvidaste tu contraseña?"</b>.` },
+    texto: () => `Crea tu cuenta o entra en [Mi cuenta]. Si olvidaste la contraseña, ahí mismo toca **"¿Olvidaste tu contraseña?"**.` },
+
+  { id: "horario", claves: ["horario", "hora", "abren", "cierran", "atienden", "disponible"],
+    texto: () => `Atendemos por este chat de **${textoHorario}**. 🕗 Fuera de ese horario te responde el asistente.` },
 
   { id: "precio", claves: ["precio", "cuanto cuesta", "cuanto vale", "barato", "descuento", "oferta", "rebaja"],
-    texto: () => `Los precios están en cada producto de la tienda. 🏷️ Ya incluyen traerlo hasta ${esc(zona)}. Si quieres el precio de algo que no está, pregúntame "pueden traer...".` },
+    texto: () => `Los precios están en cada producto. 🏷️ Ya incluyen traerlo hasta ${zona}. Si quieres el precio de algo que no está, pega el link aquí.` },
 
-  { id: "humano", claves: ["persona", "humano", "hablar con alguien", "whatsapp", "llamar", "numero", "telefono", "contacto", "dueno", "asesor"],
-    texto: () => `¡Claro! Déjame tus datos y te contactamos lo antes posible. 📞`, pedirDatos: "contacto" },
+  { id: "humano", claves: ["persona", "humano", "hablar con alguien", "whatsapp", "llamar", "numero", "telefono", "contacto", "dueno", "asesor", "atencion"],
+    texto: () => enHorario() ? `¡Claro! Ya le avisé a una persona, te responde aquí mismo en un momento. 🙂` : `Ahora mismo estamos fuera de horario (${textoHorario}). 🕗`, avisar: true, pedirDatos: "contacto" },
 
   { id: "gracias", claves: ["gracias", "ok", "okey", "perfecto", "listo", "dale", "bendiciones", "chao", "adios"],
     texto: () => `¡A la orden! 😊 Si necesitas algo más, aquí estoy.` }
@@ -64,11 +81,11 @@ const BOTONES = [
   ["🚚 Envíos", "envio"],
   ["💳 Formas de pago", "pago"],
   ["📦 Mi pedido", "mi pedido"],
-  ["⚠️ Reportar problema", "problema"],
-  ["📞 Que me contacten", "persona"]
+  ["⚠️ Tengo un problema", "problema"],
+  ["🙋 Hablar con una persona", "persona"]
 ];
 
-// ---------- Lógica ----------
+// ---------- Entender ----------
 const limpiar = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9ñ ]/g, " ").replace(/\s+/g, " ").trim();
 
 function entender(texto) {
@@ -77,9 +94,7 @@ function entender(texto) {
   for (const r of RESPUESTAS) {
     let p = 0;
     for (const c of r.claves) {
-      const hay = c.includes(" ") ? t.includes(" " + c)          // frase
-        : c.length >= 4 ? t.includes(" " + c)                      // palabra (también plurales: envio → envios)
-        : t.includes(" " + c + " ");                               // palabra corta exacta
+      const hay = c.includes(" ") ? t.includes(" " + c) : c.length >= 4 ? t.includes(" " + c) : t.includes(" " + c + " ");
       if (hay) p += c.split(" ").length;
     }
     if (p > puntos) { puntos = p; mejor = r; }
@@ -104,116 +119,189 @@ async function buscarProductos(texto) {
 // ---------- Interfaz ----------
 const css = `
 .chat-burbuja{position:fixed;right:18px;bottom:18px;z-index:50;background:var(--verde);color:#fff;border:0;border-radius:30px;padding:13px 18px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.2)}
-.chat-caja{position:fixed;right:18px;bottom:80px;z-index:50;width:min(370px,calc(100vw - 24px));height:min(540px,calc(100vh - 110px));background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden}
+.chat-burbuja .punto{display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff3b30;margin-left:6px;vertical-align:middle}
+.chat-caja{position:fixed;right:18px;bottom:80px;z-index:50;width:min(370px,calc(100vw - 24px));height:min(560px,calc(100vh - 110px));background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden}
 .chat-top{background:var(--verde);color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center}
-.chat-top b{display:block}.chat-top span{font-size:.78rem;opacity:.9}
+.chat-top b{display:block}.chat-top span{font-size:.78rem;opacity:.95}
 .chat-top button{background:none;border:0;color:#fff;font-size:1.2rem}
 .chat-msgs{flex:1;overflow-y:auto;padding:12px;background:#f5f6f8;display:flex;flex-direction:column;gap:8px}
-.chat-m{max-width:85%;padding:9px 12px;border-radius:14px;font-size:.9rem;line-height:1.35}
+.chat-m{max-width:85%;padding:9px 12px;border-radius:14px;font-size:.9rem;line-height:1.35;white-space:normal}
+.chat-m small{display:block;font-size:.68rem;opacity:.6;margin-top:3px}
 .chat-bot{background:#fff;border:1px solid var(--borde);align-self:flex-start;border-bottom-left-radius:4px}
-.chat-yo{background:var(--verde);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
-.chat-bot a{color:#0b7a44;font-weight:600}
+.chat-tienda{background:#e8f0fe;border:1px solid #cfdcf7;align-self:flex-start;border-bottom-left-radius:4px}
+.chat-cliente{background:var(--verde);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.chat-bot a,.chat-tienda a{color:#0b7a44;font-weight:600}
 .chat-opc{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--borde)}
 .chat-opc button{background:#fff;border:1px solid var(--borde);border-radius:20px;padding:6px 10px;font-size:.8rem}
 .chat-form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--borde)}
 .chat-form input{margin:0}.chat-form button{background:var(--verde);color:#fff;border:0;border-radius:10px;padding:0 14px}
-.chat-prod{display:flex;gap:8px;align-items:center;margin-top:6px}
-.chat-prod img{width:40px;height:40px;object-fit:contain;border:1px solid var(--borde);border-radius:6px;background:#fff}
 .chat-datos input{margin:4px 0;padding:8px 10px;font-size:.88rem}
 .chat-datos button{background:var(--verde);color:#fff;border:0;border-radius:10px;padding:8px 12px;width:100%;margin-top:4px}`;
 document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
 document.body.insertAdjacentHTML("beforeend", `
-  <button class="chat-burbuja" id="chatAbrir">💬 Contáctanos</button>
+  <button class="chat-burbuja" id="chatAbrir">💬 Contáctanos<span class="punto oculto" id="chatPunto"></span></button>
   <div class="chat-caja oculto" id="chatCaja">
-    <div class="chat-top"><div><b>${esc(T.nombre)}</b><span>Asistente automático · responde al instante</span></div>
+    <div class="chat-top"><div><b>${esc(T.nombre)}</b><span id="chatEstado"></span></div>
       <button id="chatCerrar" aria-label="Cerrar">✕</button></div>
     <div class="chat-msgs" id="chatMsgs"></div>
     <div class="chat-opc" id="chatOpc">${BOTONES.map(([t, q]) => `<button data-q="${esc(q)}">${t}</button>`).join("")}</div>
-    <form class="chat-form" id="chatForm"><input id="chatTexto" maxlength="200" placeholder="Escribe tu pregunta..." autocomplete="off"><button>➤</button></form>
+    <form class="chat-form" id="chatForm"><input id="chatTexto" maxlength="500" placeholder="Escribe tu mensaje..." autocomplete="off"><button>➤</button></form>
   </div>`);
 
 const $ = (id) => document.getElementById(id);
-let empezado = false;
 
-function decir(html, quien = "bot") {
-  $("chatMsgs").insertAdjacentHTML("beforeend", `<div class="chat-m chat-${quien}">${html}</div>`);
+// Texto guardado → HTML seguro (con **negrita**, saltos y [Mi cuenta])
+const formato = (t) => esc(t)
+  .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+  .replace(/\n/g, "<br>")
+  .replace(/\[Mi cuenta\]/g, `<a href="mi-cuenta.html">Mi cuenta</a>`);
+
+function pintarEstado() {
+  $("chatEstado").textContent = enHorario()
+    ? "🟢 En línea · te responde una persona"
+    : `🌙 Fuera de horario (${textoHorario}) · asistente automático`;
+}
+
+// ---------- Conexión con el chat en vivo ----------
+let uid = null, chatRef = null, nombreCliente = "", registrado = false, mensajes = [], quitar = null;
+
+async function miNombre(u) {
+  if (u.isAnonymous) return "";
+  try { const d = await getDoc(doc(db, "clientes", u.uid)); return d.exists() ? (d.data().nombre || "") : ""; } catch { return ""; }
+}
+
+async function conectar() {
+  if (!configurado || chatRef) return;
+  if (!auth.currentUser) await signInAnonymously(auth);
+  for (let i = 0; i < 100 && !chatRef; i++) await esperar(50);   // esperar a que se prepare el chat
+}
+
+if (configurado) onAuthStateChanged(auth, async (u) => {
+  if (quitar) { quitar(); quitar = null; }
+  chatRef = null; mensajes = [];
+  if (!u) return;
+  uid = u.uid; registrado = !u.isAnonymous;
+  nombreCliente = await miNombre(u);
+  chatRef = doc(db, "chats", uid);
+  quitar = onSnapshot(query(collection(chatRef, "mensajes"), orderBy("fecha")), (snap) => {
+    mensajes = snap.docs.map((d) => d.data({ serverTimestamps: "estimate" }));
+    pintarMensajes();
+  }, () => {});
+  onSnapshot(chatRef, (d) => {
+    const nuevo = d.exists() && d.data().noLeidoCliente;
+    $("chatPunto").classList.toggle("oculto", !nuevo || !$("chatCaja").classList.contains("oculto"));
+    if (nuevo && !$("chatCaja").classList.contains("oculto")) marcarLeido();
+  }, () => {});
+});
+
+function marcarLeido() { if (chatRef) setDoc(chatRef, { noLeidoCliente: false }, { merge: true }).catch(() => {}); }
+
+async function guardar(de, texto, avisar = false) {
+  await conectar();
+  if (!chatRef) return;
+  await addDoc(collection(chatRef, "mensajes"), { de, texto: texto.slice(0, 1000), fecha: serverTimestamp() });
+  const datos = { nombre: nombreCliente || "Visitante", registrado, actualizado: serverTimestamp(), ultimo: texto.slice(0, 120) };
+  if (avisar) datos.noLeidoAdmin = true;
+  await setDoc(chatRef, datos, { merge: true });
+}
+
+const bienvenida = () => `¡Hola${nombreCliente ? " " + nombreCliente.split(" ")[0] : ""}! 👋 Soy el asistente de **${T.nombre}**.\n` +
+  (enHorario() ? `Pregúntame lo que quieras. Si hace falta, te atiende una persona aquí mismo. 🙂` : `Ahora estamos fuera de horario (${textoHorario}), pero yo te ayudo. 🤖`);
+
+function pintarMensajes() {
+  const caja = $("chatMsgs");
+  const formularios = [...caja.querySelectorAll(".chat-datos")].map((f) => f.closest(".chat-m"));
+  caja.innerHTML = `<div class="chat-m chat-bot">${formato(bienvenida())}</div>` + mensajes.map((m) => {
+    const hora = m.fecha?.toDate ? m.fecha.toDate().toLocaleTimeString("es-DO", { hour: "numeric", minute: "2-digit" }) : "";
+    const quien = m.de === "tienda" ? `<small>🙋 ${esc(T.nombre)} · ${hora}</small>` : m.de === "bot" ? `<small>🤖 Asistente · ${hora}</small>` : `<small>${hora}</small>`;
+    return `<div class="chat-m chat-${m.de === "cliente" ? "cliente" : m.de === "tienda" ? "tienda" : "bot"}">${formato(m.texto)}${quien}</div>`;
+  }).join("");
+  formularios.forEach((f) => caja.appendChild(f));   // mantener formularios abiertos
+  caja.scrollTop = caja.scrollHeight;
+}
+
+// ---------- Responder ----------
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+async function responder(pregunta, consulta = pregunta) {
+  const r = entender(consulta);
+  const sinRespuesta = !r;
+  try { await guardar("cliente", pregunta, sinRespuesta || r?.avisar); }
+  catch (e) { console.error(e); local(`No se pudo enviar 😕. Revisa tu internet.`); return; }
+  await esperar(400);
+
+  if (!r || ["encargo", "precio"].includes(r.id)) {
+    const encontrados = await buscarProductos(consulta);
+    if (encontrados.length) {
+      await guardar("bot", `Encontré esto en la tienda 👇\n` + encontrados.map((p) => `• ${p.nombre} — **${dinero(p.precio)}**`).join("\n") + `\nBúscalo arriba para agregarlo al carrito 🛒`);
+      return;
+    }
+  }
+  if (r) {
+    await guardar("bot", r.texto());
+    if (r.pedirDatos && !enHorario()) pedirDatos(r.pedirDatos, pregunta);
+    return;
+  }
+  if (enHorario()) {
+    await guardar("bot", `Esa no me la sé 😅, pero ya le avisé a una persona. Te responde aquí mismo en un momento. 🙂`);
+  } else {
+    await guardar("bot", `Esa no me la sé todavía 😅. Ahora estamos fuera de horario (${textoHorario}).\nDéjame tu **nombre** y tu **número** y te contactamos.`);
+    pedirDatos("pregunta", pregunta);
+  }
+}
+
+// Mensaje solo en pantalla (no se guarda)
+function local(html) {
+  $("chatMsgs").insertAdjacentHTML("beforeend", `<div class="chat-m chat-bot">${html}</div>`);
   $("chatMsgs").scrollTop = $("chatMsgs").scrollHeight;
 }
 
-async function responder(pregunta, consulta = pregunta) {
-  decir(esc(pregunta), "yo");
-  conversacion.push(pregunta);
-  const r = entender(consulta);
-  await new Promise((ok) => setTimeout(ok, 350));
-  // Si pregunta por algo que podría estar en la tienda, buscar primero
-  if (!r || ["encargo", "precio"].includes(r.id)) {
-    const encontrados = await buscarProductos(consulta);
-    if (encontrados.length) { mostrarProductos(encontrados); return; }
-  }
-  if (r) {
-    decir(r.texto());
-    if (r.pedirDatos) pedirDatos(r.pedirDatos);
-    return;
-  }
-  decir(`Esa no me la sé todavía 😅. Déjame tu <b>nombre</b> y tu <b>número</b> y te contactamos con la respuesta. 📞`);
-  pedirDatos("pregunta", pregunta);
-}
-
-// ---------- Pedir nombre y número y guardarlo en el admin ----------
-const conversacion = [];   // lo que el cliente ha escrito (para que tú veas el contexto)
+// ---------- Pedir nombre y número (va a "Reportes y errores") ----------
 let nForm = 0;
-
-async function misDatos() {
-  try {
-    const u = auth?.currentUser;
-    if (!u) return {};
-    const d = await getDoc(doc(db, "clientes", u.uid));
-    return d.exists() ? d.data() : {};
-  } catch { return {}; }
-}
-
 async function pedirDatos(tipo, pregunta = "") {
   const id = "cd" + (++nForm);
-  const yo = await misDatos();
-  decir(`<form class="chat-datos" id="${id}">
-      <input name="nombre" maxlength="70" placeholder="Tu nombre" value="${esc(yo.nombre || "")}" required>
-      <input name="telefono" maxlength="20" inputmode="tel" placeholder="Tu número (ej: 809-555-1234)" value="${esc(yo.telefono || "")}" required>
+  let tel = "";
+  if (registrado) { try { const d = await getDoc(doc(db, "clientes", uid)); tel = d.exists() ? d.data().telefono || "" : ""; } catch {} }
+  local(`<form class="chat-datos" id="${id}">
+      <input name="nombre" maxlength="70" placeholder="Tu nombre" value="${esc(nombreCliente)}" required>
+      <input name="telefono" maxlength="20" inputmode="tel" placeholder="Tu número (ej: 809-555-1234)" value="${esc(tel)}" required>
       <button>Enviar</button>
     </form>`);
   $(id).addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target;
     const nombre = f.nombre.value.trim(), telefono = f.telefono.value.trim();
-    if (!nombre || telefono.replace(/\D/g, "").length < 10) { decir("Escribe tu nombre y un número válido 🙏"); return; }
+    if (!nombre || telefono.replace(/\D/g, "").length < 10) { local("Escribe tu nombre y un número válido 🙏"); return; }
     f.querySelector("button").disabled = true;
     try {
       await addDoc(collection(db, "consultas"), {
         tipo, nombre, telefono,
-        pregunta: (pregunta || conversacion.slice(-3).join(" · ")).slice(0, 500),
+        pregunta: String(pregunta).slice(0, 500),
         pagina: location.pathname.split("/").pop() || "tienda",
         estado: "pendiente",
         fecha: serverTimestamp()
       });
-      f.outerHTML = `<span>✅ Listo, <b>${esc(nombre.split(" ")[0])}</b>. Te vamos a contactar al <b>${esc(telefono)}</b> pronto.</span>`;
+      if (!nombreCliente) { nombreCliente = nombre; if (chatRef) setDoc(chatRef, { nombre }, { merge: true }).catch(() => {}); }
+      f.closest(".chat-m").innerHTML = `✅ Listo, <b>${esc(nombre.split(" ")[0])}</b>. Te contactamos al <b>${esc(telefono)}</b> pronto.`;
     } catch (err) {
       console.error(err);
       f.querySelector("button").disabled = false;
-      decir("No se pudo enviar 😕. Intenta otra vez en un momento.");
+      local("No se pudo enviar 😕. Intenta otra vez en un momento.");
     }
   });
 }
 
-function mostrarProductos(lista) {
-  decir(`Encontré esto en la tienda 👇` + lista.map((p) => `
-    <div class="chat-prod"><img src="${esc(p.imagen || "")}" referrerpolicy="no-referrer" alt=""><div>${esc(p.nombre)}<br><b>${dinero(p.precio)}</b></div></div>`).join("") +
-    `<br><span style="font-size:.8rem">Búscalo arriba en la tienda para agregarlo al carrito 🛒</span>`);
-}
-
-$("chatAbrir").onclick = () => {
-  $("chatCaja").classList.toggle("oculto");
-  if (!empezado) { empezado = true; decir(`¡Hola! 👋 Soy el asistente de <b>${esc(T.nombre)}</b>.<br>Pregúntame lo que quieras o toca una opción 👇`); }
+// ---------- Eventos ----------
+function abrir() {
+  $("chatCaja").classList.remove("oculto");
+  $("chatPunto").classList.add("oculto");
+  pintarEstado();
+  pintarMensajes();
+  marcarLeido();
   setTimeout(() => $("chatTexto").focus(), 50);
-};
+}
+window.abrirChat = abrir;   // otras páginas pueden abrir el chat con este botón
+$("chatAbrir").onclick = () => $("chatCaja").classList.contains("oculto") ? abrir() : $("chatCaja").classList.add("oculto");
 $("chatCerrar").onclick = () => $("chatCaja").classList.add("oculto");
 $("chatOpc").addEventListener("click", (e) => { const q = e.target.dataset.q; if (q) responder(e.target.textContent.replace(/^\S+\s/, ""), q); });
 $("chatForm").addEventListener("submit", (e) => {
@@ -223,3 +311,5 @@ $("chatForm").addEventListener("submit", (e) => {
   $("chatTexto").value = "";
   responder(t);
 });
+document.addEventListener("click", (e) => { if (e.target.closest("[data-abrir-chat]")) { e.preventDefault(); abrir(); } });
+setInterval(pintarEstado, 60000);

@@ -1,6 +1,6 @@
 import { db, auth, configurado, esc, dinero, telWa, FOTO_VACIA, linkPaypal } from "./firebase.js";
 import { tienda } from "./config.js";
-import { collection, getDocs, doc, query, orderBy, updateDoc, deleteDoc, writeBatch, serverTimestamp, setDoc }
+import { collection, getDocs, getDoc, doc, query, orderBy, updateDoc, deleteDoc, writeBatch, serverTimestamp, setDoc, addDoc, onSnapshot }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -26,6 +26,7 @@ if (!configurado) {
   $("login").innerHTML = `<p>Falta poner los datos de Firebase en <b>config.js</b>.</p>`;
 } else {
   onAuthStateChanged(auth, (u) => {
+    if (u && u.isAnonymous) u = null;
     $("login").classList.toggle("oculto", !!u);
     $("app").classList.toggle("oculto", !u);
     $("salir").classList.toggle("oculto", !u);
@@ -47,6 +48,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((b) => b.onclick = () => {
   $("tab-pedidos").classList.toggle("oculto", b.dataset.tab !== "pedidos");
   $("tab-productos").classList.toggle("oculto", b.dataset.tab !== "productos");
   $("tab-reportes").classList.toggle("oculto", b.dataset.tab !== "reportes");
+  $("tab-chats").classList.toggle("oculto", b.dataset.tab !== "chats");
 });
 
 async function cargarTodo() {
@@ -54,6 +56,7 @@ async function cargarTodo() {
   try {
     await cargarProductos();
     await cargarPedidos();
+    escucharChats();
     cargarReportes().catch((e) => {
       console.error(e);
       $("reportes").innerHTML = `<p class="chico">No se pudieron cargar. ¿Pegaste las reglas nuevas en Firebase?</p>`;
@@ -325,11 +328,47 @@ function mensajeSeguimiento(p) {
 
 async function guardarSeguimiento(p) {
   await setDoc(doc(db, "seguimiento", p.id), {
+    mensajes: p.mensajes || [],
     estado: p.estado,
     rastreo: p.rastreo || "",
     productos: (p.items || []).map((i) => `${i.cant} x ${i.nombre}`).join(", ").slice(0, 300),
     actualizado: serverTimestamp()
   });
+}
+
+// ----- Mensajes dentro de la página -----
+const PLANTILLAS = {
+  "Sin stock (cancelar)": "Lo sentimos 😔, tu pedido fue cancelado porque el producto no está disponible en este momento. Cuando llegue, nos comunicaremos contigo.",
+  "Falta el pago": "Hola 👋, todavía no hemos recibido tu pago. Cuando lo hagas, avísanos por aquí para pedir tu producto.",
+  "Pago recibido": "¡Recibimos tu pago! ✅ Ya estamos pidiendo tu producto. Te avisamos cuando venga en camino.",
+  "En camino": "Tu pedido ya viene en camino 🚚. Te avisamos cuando llegue.",
+  "Ya llegó": `¡Tu pedido llegó! 🎉 Pronto coordinamos la entrega.`,
+  "Pasar a buscar": `¡Tu pedido llegó! 🎉 Ya puedes pasar a buscarlo en ${tienda.zonaEntrega}.`,
+  "Entregado": "¡Gracias por tu compra! 💚 Esperamos que lo disfrutes.",
+  "Precio cambió": "Hola 👋, el precio del producto cambió en la tienda. Te explicamos aquí antes de seguir con tu pedido."
+};
+const ESTADO_DE_PLANTILLA = {
+  "Sin stock (cancelar)": "cancelado", "Pago recibido": "confirmado", "En camino": "comprado",
+  "Ya llegó": "llego", "Pasar a buscar": "llego", "Entregado": "entregado"
+};
+const ultimoEsCliente = (p) => (p.mensajes || []).length && p.mensajes[p.mensajes.length - 1].de === "cliente";
+
+function hiloHtml(p) {
+  const m = p.mensajes || [];
+  if (!m.length) return "";
+  return `<div class="hilo">${m.map((x) => `
+    <div class="msg msg-${x.de === "cliente" ? "cliente" : "tienda"}">${esc(x.texto)}
+      <small>${x.de === "cliente" ? esc(p.cliente) : "Tú"} · ${new Date(x.fecha).toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" })}</small></div>`).join("")}</div>`;
+}
+
+async function enviarMensaje(p, texto, nuevoEstado) {
+  const mensajes = [...(p.mensajes || []), { de: "tienda", texto: texto.slice(0, 500), fecha: Date.now() }];
+  const cambios = { mensajes };
+  if (nuevoEstado) cambios.estado = nuevoEstado;
+  await updateDoc(doc(db, "pedidos", p.id), cambios);
+  Object.assign(p, cambios);
+  await guardarSeguimiento(p);
+  pintarPedidos();
 }
 
 function pintarPedidos() {
@@ -353,7 +392,7 @@ function pintarPedidos() {
     return `
     <div class="caja pedido ${esc(p.estado)}">
       <div class="cab">
-        <div><b>${esc(p.cliente)}</b> · ${esc(p.telefono)}<br><span class="chico">${esc(fecha)}</span></div>
+        <div><b>${esc(p.cliente)}</b> · ${esc(p.telefono)} ${ultimoEsCliente(p) ? `<span class="nuevo-msg">💬 Te respondió</span>` : ""}<br><span class="chico">${esc(fecha)}</span></div>
         <select data-estado="${esc(p.id)}" style="max-width:230px">
           ${Object.entries(ESTADOS).map(([k, v]) => `<option value="${k}" ${p.estado === k ? "selected" : ""}>${v}</option>`).join("")}
         </select>
@@ -369,15 +408,25 @@ function pintarPedidos() {
       ${p.nota ? `<p class="chico">📝 ${esc(p.nota)}</p>` : ""}
       <p><b>Total: ${dinero(p.total)}</b> <span class="chico">· te cuesta ${dinero(costo)} ·</span>
         <span class="ganancia">ganas ${dinero(p.total - costo)}</span></p>
+      ${hiloHtml(p, "tienda")}
+      <div class="fila">
+        <select data-plantilla="${esc(p.id)}" style="max-width:220px">
+          <option value="">✉️ Mensajes rápidos...</option>
+          ${Object.keys(PLANTILLAS).map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join("")}
+        </select>
+      </div>
+      <div class="fila">
+        <textarea data-msg="${esc(p.id)}" maxlength="500" placeholder="Escribe un mensaje para ${esc(p.cliente)}..." style="min-height:56px"></textarea>
+      </div>
+      <div class="fila" style="justify-content:flex-start">
+        <button class="btn" style="flex:0 0 auto" data-enviarmsg="${esc(p.id)}">📩 Enviar mensaje</button>
+        ${p.estado !== "cancelado" ? `<button class="btn-rojo" style="flex:0 0 auto" data-cancelarp="${esc(p.id)}">❌ Cancelar pedido</button>` : ""}
+      </div>
       <div class="fila">
         <input data-rastreo="${esc(p.id)}" value="${esc(p.rastreo || "")}" placeholder="Número de rastreo (opcional)">
         <button class="btn-sec" data-guardarrastreo="${esc(p.id)}">Guardar rastreo</button>
       </div>
       <div class="fila" style="justify-content:flex-start">
-        <a class="wa" style="flex:0 0 auto" target="_blank" rel="noopener"
-           href="https://wa.me/${telWa(p.telefono)}?text=${encodeURIComponent(mensajeWa(p))}">💬 Confirmar pedido</a>
-        <a class="wa" style="flex:0 0 auto;background:#128c7e" target="_blank" rel="noopener"
-           href="https://wa.me/${telWa(p.telefono)}?text=${encodeURIComponent(mensajeSeguimiento(p))}">📍 Enviar seguimiento</a>
         <button class="btn-rojo" style="flex:0 0 auto" data-borrarp="${esc(p.id)}">Borrar</button>
       </div>
     </div>`;
@@ -395,6 +444,41 @@ $("pedidos").addEventListener("change", async (e) => {
   await updateDoc(doc(db, "pedidos", id), { estado: p.estado });
   await guardarSeguimiento(p);
   pintarPedidos();
+});
+
+$("pedidos").addEventListener("change", (e) => {
+  const id = e.target.dataset.plantilla;
+  if (!id || !e.target.value) return;
+  const caja = document.querySelector(`[data-msg="${CSS.escape(id)}"]`);
+  caja.value = PLANTILLAS[e.target.value];
+  caja.dataset.plantilla = e.target.value;
+  e.target.value = "";
+});
+
+$("pedidos").addEventListener("click", async (e) => {
+  const idM = e.target.dataset.enviarmsg, idC = e.target.dataset.cancelarp;
+  if (idM) {
+    const p = pedidos.find((x) => x.id === idM);
+    const caja = document.querySelector(`[data-msg="${CSS.escape(idM)}"]`);
+    const texto = caja.value.trim();
+    if (!texto) { caja.focus(); return; }
+    const sugerido = ESTADO_DE_PLANTILLA[caja.dataset.plantilla];
+    const cambiar = sugerido && sugerido !== p.estado && confirm(`¿También cambiar el estado a "${ESTADOS[sugerido]}"?`);
+    e.target.disabled = true; e.target.textContent = "Enviando...";
+    try { await enviarMensaje(p, texto, cambiar ? sugerido : null); }
+    catch (err) { console.error(err); e.target.disabled = false; e.target.textContent = "📩 Enviar mensaje"; alert("No se pudo enviar."); }
+    return;
+  }
+  if (idC) {
+    const p = pedidos.find((x) => x.id === idC);
+    const caja = document.querySelector(`[data-msg="${CSS.escape(idC)}"]`);
+    const texto = caja.value.trim() || PLANTILLAS["Sin stock (cancelar)"];
+    if (!confirm(`¿Cancelar el pedido de ${p.cliente}?\n\nSe le enviará este mensaje:\n"${texto}"`)) return;
+    e.target.disabled = true;
+    try { await enviarMensaje(p, texto, "cancelado"); }
+    catch (err) { console.error(err); e.target.disabled = false; alert("No se pudo cancelar."); }
+    return;
+  }
 });
 
 $("pedidos").addEventListener("click", async (e) => {
@@ -450,7 +534,7 @@ function pintarReportes() {
       ${r.pregunta ? `<p>💬 "${esc(r.pregunta)}"</p>` : ""}
       <div class="fila" style="justify-content:flex-start">
         <a class="wa" style="flex:0 0 auto" target="_blank" rel="noopener"
-           href="https://wa.me/${telWa(r.telefono)}?text=${encodeURIComponent(msg)}">💬 Escribirle</a>
+           href="https://wa.me/${telWa(r.telefono)}?text=${encodeURIComponent(msg)}">💬 WhatsApp (último recurso)</a>
         <a class="btn-sec" style="flex:0 0 auto;text-decoration:none" href="tel:${esc(telWa(r.telefono))}">📞 Llamar</a>
         <button class="btn-sec" style="flex:0 0 auto" data-resolver="${esc(r.id)}">${r.estado === "resuelto" ? "↩️ Pendiente" : "✅ Resuelto"}</button>
         <button class="btn-rojo" style="flex:0 0 auto" data-borrarrep="${esc(r.id)}">Borrar</button>
@@ -476,3 +560,90 @@ $("reportes").addEventListener("click", async (e) => {
     pintarReportes();
   }
 });
+
+// =====================================================
+//  CHATS EN VIVO
+// =====================================================
+let chats = [], chatActivo = null, quitarMsgs = null;
+const Hr = tienda.horario || { abre: 8, cierra: 17 };
+const h12 = (h) => `${h % 12 || 12}${h < 12 ? " am" : " pm"}`;
+$("horarioAdmin").textContent = `🕗 Horario de atención: ${h12(Hr.abre)} a ${h12(Hr.cierra)} (se cambia en config.js). Fuera de horario responde el asistente.`;
+
+function escucharChats() {
+  onSnapshot(query(collection(db, "chats"), orderBy("actualizado", "desc")), (snap) => {
+    chats = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+    const sinLeer = chats.filter((c) => c.noLeidoAdmin).length;
+    $("numChats").textContent = sinLeer ? `(${sinLeer})` : "";
+    document.title = (sinLeer ? `(${sinLeer}) ` : "") + "Administrador";
+    pintarChats();
+  }, (e) => { console.error(e); $("chatsLista").innerHTML = `<p class="chico">No se pudieron cargar. ¿Pegaste las reglas nuevas?</p>`; });
+}
+
+function pintarChats() {
+  $("chatsLista").innerHTML = chats.length ? chats.map((c) => {
+    const f = c.actualizado?.toDate ? c.actualizado.toDate().toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" }) : "";
+    return `<button class="chat-item ${c.id === chatActivo ? "activo" : ""}" data-chat="${esc(c.id)}">
+      <b>${esc(c.nombre || "Visitante")}</b> ${c.noLeidoAdmin ? `<span class="nuevo-msg">nuevo</span>` : ""}
+      ${c.registrado ? "" : `<span class="chico"> · sin cuenta</span>`}
+      <div class="ult">${esc(c.ultimo || "")}</div><div class="chico">${esc(f)}</div></button>`;
+  }).join("") : `<p class="chico">Todavía nadie ha escrito. 🙂</p>`;
+}
+
+$("chatsLista").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-chat]");
+  if (b) abrirChat(b.dataset.chat);
+});
+
+async function abrirChat(id) {
+  chatActivo = id;
+  pintarChats();
+  if (quitarMsgs) quitarMsgs();
+  const c = chats.find((x) => x.id === id) || {};
+  let tel = "";
+  if (c.registrado) { try { const d = await getDoc(doc(db, "clientes", id)); tel = d.exists() ? d.data().telefono || "" : ""; } catch {} }
+  $("chatConv").innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+      <div><b>${esc(c.nombre || "Visitante")}</b> ${tel ? `<span class="chico">· ${esc(tel)}</span>` : ""}</div>
+      <button class="btn-rojo" id="borrarChat">Borrar chat</button>
+    </div>
+    <div class="hilo" id="hiloChat"></div>
+    <form id="formChat" class="fila" style="margin-top:8px">
+      <input id="textoChat" maxlength="1000" placeholder="Escribe tu respuesta..." autocomplete="off">
+      <button class="btn">Enviar</button>
+    </form>`;
+  updateDoc(doc(db, "chats", id), { noLeidoAdmin: false }).catch(() => {});
+  quitarMsgs = onSnapshot(query(collection(db, "chats", id, "mensajes"), orderBy("fecha")), (snap) => {
+    const hilo = $("hiloChat");
+    if (!hilo) return;
+    hilo.innerHTML = snap.docs.map((d) => {
+      const m = d.data({ serverTimestamps: "estimate" });
+      const hora = m.fecha?.toDate ? m.fecha.toDate().toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" }) : "";
+      const clase = m.de === "cliente" ? "msg-cliente" : m.de === "tienda" ? "msg-tienda" : "msg-bot";
+      const quien = m.de === "cliente" ? esc(c.nombre || "Cliente") : m.de === "tienda" ? "Tú" : "🤖 Asistente";
+      return `<div class="msg ${clase}" style="${m.de === "cliente" ? "align-self:flex-start" : "align-self:flex-end"}">${esc(m.texto).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>")}<small>${quien} · ${esc(hora)}</small></div>`;
+    }).join("");
+    hilo.scrollTop = hilo.scrollHeight;
+    if (chatActivo === id) updateDoc(doc(db, "chats", id), { noLeidoAdmin: false }).catch(() => {});
+  });
+  $("formChat").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const texto = $("textoChat").value.trim();
+    if (!texto) return;
+    $("textoChat").value = "";
+    try {
+      await addDoc(collection(db, "chats", id, "mensajes"), { de: "tienda", texto, fecha: serverTimestamp() });
+      await updateDoc(doc(db, "chats", id), { ultimo: "Tú: " + texto.slice(0, 110), actualizado: serverTimestamp(), noLeidoCliente: true, noLeidoAdmin: false });
+    } catch (err) { console.error(err); alert("No se pudo enviar."); $("textoChat").value = texto; }
+  });
+  $("borrarChat").onclick = async () => {
+    if (!confirm("¿Borrar este chat completo?")) return;
+    const msgs = await getDocs(collection(db, "chats", id, "mensajes"));
+    const b = writeBatch(db);
+    msgs.docs.forEach((d) => b.delete(d.ref));
+    b.delete(doc(db, "chats", id));
+    await b.commit();
+    if (quitarMsgs) quitarMsgs();
+    chatActivo = null;
+    $("chatConv").innerHTML = `<p class="chico">Chat borrado.</p>`;
+  };
+}

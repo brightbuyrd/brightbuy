@@ -7,8 +7,6 @@ document.title = "Seguimiento - " + tienda.nombre;
 $("nombreTienda").textContent = tienda.nombre;
 
 const id = new URLSearchParams(location.search).get("id") || "";
-$("wa").href = `https://wa.me/${tienda.whatsapp}?text=` +
-  encodeURIComponent(`Hola, quiero saber de mi pedido (código ${id.slice(0, 6).toUpperCase()}).`);
 
 const PASOS = [
   ["nuevo", "Pedido recibido"],
@@ -35,7 +33,10 @@ function pintar(s) {
     ${s.rastreo ? `<p>Número de rastreo: <b>${esc(s.rastreo)}</b><br>
       <a class="btn" style="display:inline-block;margin-top:8px;text-decoration:none" target="_blank" rel="noopener"
          href="https://t.17track.net/es#nums=${encodeURIComponent(s.rastreo)}">📍 Ver dónde va el paquete</a></p>` : ""}
-    ${s.mensaje ? `<p>📝 ${esc(s.mensaje)}</p>` : ""}
+    ${(s.mensajes || []).length ? `<h3 style="margin:14px 0 6px">📩 Mensajes</h3><div class="hilo">${s.mensajes.map((x) => `
+      <div class="msg msg-${x.de === "cliente" ? "cliente" : "tienda"}">${esc(x.texto)}
+        <small>${x.de === "cliente" ? "Tú" : esc(tienda.nombre)} · ${new Date(x.fecha).toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" })}</small></div>`).join("")}</div>
+      <p class="chico">Para responder, entra a <a href="mi-cuenta.html">Mi cuenta</a>.</p>` : ""}
     ${fecha ? `<p class="chico">Actualizado: ${esc(fecha)}</p>` : ""}`;
 }
 

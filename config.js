@@ -22,6 +22,10 @@ export const tienda = {
   zonaEntrega: "Jarabacoa",    // donde tú entregas a domicilio
   diasEntrega: "10 a 15 días",  // lo que tarda en llegar más o menos
 
+  // Horario de atención del chat (hora de RD). Fuera de horario responde el asistente.
+  // dias: 0 = domingo, 1 = lunes ... 6 = sábado
+  horario: { abre: 8, cierra: 17, dias: [1, 2, 3, 4, 5] },
+
   // Toke: nombre del archivo de tu código QR (súbelo a GitHub junto con los demás)
   // Déjalo vacío "" para no mostrar Toke
   tokeQr: "toke-qr.png",

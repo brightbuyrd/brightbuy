@@ -15,6 +15,8 @@ PARTE 1 - FIREBASE (guardar productos y pedidos)
 4. En Firestore, pestaña "Reglas": borra todo, pega lo de "reglas-firebase.txt".
    CAMBIA "TU_CORREO@gmail.com" por tu correo. Luego "Publicar".
 5. En el menú: "Authentication" > "Comenzar" > "Correo electrónico/contraseña" > Activar > Guardar.
+   También activa "Anónimo" (Authentication > Método de acceso > Agregar proveedor > Anónimo).
+   Eso es para que los visitantes sin cuenta puedan usar el chat.
 6. En Authentication > pestaña "Usuarios" > "Agregar usuario".
    Pon EL MISMO correo del paso 4 y una contraseña. Con eso entras al administrador.
 7. Engranaje (arriba a la izquierda) > "Configuración del proyecto" > abajo, "Tus apps"
@@ -67,3 +69,12 @@ SEGUIMIENTO DEL PAQUETE:
     los estados ("Ya llegó", etc.).
 
 Los clientes NUNCA ven el link original ni lo que te cuesta. Solo tú.
+
+
+CHAT EN VIVO
+------------
+  - Admin > pestaña "Chats". Ahí ves a todos los que escriben, en vivo.
+  - De 8 am a 5 pm (se cambia en config.js > horario) el cliente ve "En línea".
+    El asistente contesta lo fácil y te marca "nuevo" lo que necesita una persona.
+  - Fuera de horario contesta el asistente. Si es importante, pide nombre y número
+    y te llega a "Reportes y errores".

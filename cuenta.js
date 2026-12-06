@@ -10,7 +10,7 @@ document.title = "Mi cuenta - " + tienda.nombre;
 $("nombreTienda").textContent = tienda.nombre;
 
 const ESTADOS = {
-  nuevo: ["Recibido", "Lo vamos a confirmar contigo por WhatsApp"],
+  nuevo: ["Recibido", "Lo vamos a confirmar contigo por aquí"],
   confirmado: ["Confirmado", "Ya recibimos tu pago"],
   comprado: ["En camino", "Ya lo compramos, viene de camino"],
   llego: ["Ya llegó", `Está en ${tienda.zonaEntrega}, listo para entregar`],
@@ -52,7 +52,7 @@ $("formAcceso").addEventListener("submit", async (e) => {
     if (modo === "registro") {
       const nombre = $("rNombre").value.trim(), telefono = $("rTelefono").value.trim();
       if (!nombre) { $("errAcceso").textContent = "Escribe tu nombre."; return; }
-      if (telefono.replace(/\D/g, "").length < 10) { $("errAcceso").textContent = "Escribe un WhatsApp válido."; return; }
+      if (telefono.replace(/\D/g, "").length < 10) { $("errAcceso").textContent = "Escribe un número de teléfono válido."; return; }
       const r = await createUserWithEmailAndPassword(auth, correo, clave);
       await setDoc(doc(db, "clientes", r.user.uid), { nombre, telefono, correo });
     } else {
@@ -72,6 +72,7 @@ $("salir").onclick = () => signOut(auth);
 
 // ---------- Sesión ----------
 if (configurado) onAuthStateChanged(auth, async (u) => {
+  if (u && u.isAnonymous) u = null;   // visitante del chat, no tiene cuenta
   usuario = u;
   $("fuera").classList.toggle("oculto", !!u);
   $("dentro").classList.toggle("oculto", !u);
@@ -115,6 +116,18 @@ $("chips").addEventListener("click", (e) => {
 const formaPago = (nota = "") =>
   nota.startsWith("📱") ? "📱 Toke" : nota.startsWith("💳") ? "💳 PayPal" : nota.startsWith("🏦") ? "🏦 Transferencia" : "";
 
+// ----- Mensajes -----
+const visto = (id) => { try { return Number(localStorage.getItem("visto_" + id) || 0); } catch { return 0; } };
+const marcarVisto = (id) => { try { localStorage.setItem("visto_" + id, Date.now()); } catch {} };
+
+function hilo(p) {
+  const m = p.mensajes || [];
+  if (!m.length) return "";
+  return `<div class="hilo">${m.map((x) => `
+    <div class="msg msg-${x.de === "cliente" ? "cliente" : "tienda"}">${esc(x.texto)}
+      <small>${x.de === "cliente" ? "Tú" : esc(tienda.nombre)} · ${new Date(x.fecha).toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" })}</small></div>`).join("")}</div>`;
+}
+
 function pintar() {
   const lista = pedidos.filter((p) =>
     filtro === "todos" ? true :
@@ -127,14 +140,14 @@ function pintar() {
   }
   $("pedidos").innerHTML = lista.map((p) => {
     const [titulo, sub] = ESTADOS[p.estado] || [p.estado, ""];
+    const tieneNuevo = (p.mensajes || []).some((m) => m.de === "tienda" && m.fecha > visto(p.id));
     const fecha = p.fecha?.toDate ? p.fecha.toDate().toLocaleDateString("es-DO", { dateStyle: "medium" }) : "";
     const codigo = p.id.slice(0, 6).toUpperCase();
     const pp = p.estado === "nuevo" && formaPago(p.nota).includes("PayPal") ? linkPaypal(p.total) : null;
-    const ayuda = `https://wa.me/${tienda.whatsapp}?text=` + encodeURIComponent(`Hola, quiero saber de mi pedido ${codigo}.`);
     return `
     <div class="caja">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-        <div><b>Pedido ${esc(codigo)}</b><br><span class="chico">${esc(fecha)}</span></div>
+        <div><b>Pedido ${esc(codigo)}</b> ${tieneNuevo ? `<span class="nuevo-msg">📩 Mensaje nuevo</span>` : ""}<br><span class="chico">${esc(fecha)}</span></div>
         <div style="text-align:right"><span class="estado e-${esc(p.estado)}">${esc(titulo)}</span><br><span class="chico">${esc(sub)}</span></div>
       </div>
       <ul style="margin:10px 0;padding-left:18px;font-size:.9rem">
@@ -142,15 +155,46 @@ function pintar() {
       </ul>
       <p style="margin:4px 0"><b>Total: ${dinero(p.total)}</b> <span class="chico">${esc(formaPago(p.nota))}</span></p>
       ${p.rastreo ? `<p class="chico">Rastreo: <b>${esc(p.rastreo)}</b></p>` : ""}
+      ${hilo(p)}
+      ${p.estado !== "entregado" || (p.mensajes || []).length ? `
+      <div class="fila" style="margin-top:6px">
+        <input data-resp="${esc(p.id)}" maxlength="300" placeholder="Escríbenos aquí...">
+        <button class="btn-sec" data-responder="${esc(p.id)}">Enviar</button>
+      </div>` : ""}
       <div class="fila" style="justify-content:flex-start;margin-top:8px">
         <a class="btn-sec" style="flex:0 0 auto;text-decoration:none" href="seguimiento.html?id=${encodeURIComponent(p.id)}">📍 Seguimiento</a>
         ${pp ? `<a class="btn-sec" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${esc(pp.url)}">💳 Pagar US$ ${pp.usd.toFixed(2)}</a>` : ""}
-        <a class="btn-sec" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${ayuda}">💬 Ayuda</a>
+        <button class="btn-sec" style="flex:0 0 auto" data-abrir-chat>💬 Ayuda</button>
         ${p.estado === "nuevo" ? `<button class="btn-rojo" style="flex:0 0 auto" data-cancelar="${esc(p.id)}">Cancelar pedido</button>` : ""}
       </div>
     </div>`;
   }).join("");
+  setTimeout(() => lista.forEach((p) => marcarVisto(p.id)), 4000);
 }
+
+$("pedidos").addEventListener("click", async (e) => {
+  const idR = e.target.dataset.responder;
+  if (!idR) return;
+  const p = pedidos.find((x) => x.id === idR);
+  const caja = document.querySelector(`[data-resp="${CSS.escape(idR)}"]`);
+  const texto = caja.value.trim();
+  if (!texto) { caja.focus(); return; }
+  e.target.disabled = true;
+  try {
+    const mensajes = [...(p.mensajes || []), { de: "cliente", texto: texto.slice(0, 300), fecha: Date.now() }];
+    await updateDoc(doc(db, "pedidos", p.id), { mensajes });
+    p.mensajes = mensajes;
+    pintar();
+  } catch (err) {
+    console.error(err);
+    e.target.disabled = false;
+    alert("No se pudo enviar. Intenta otra vez.");
+  }
+});
+
+$("pedidos").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.dataset.resp) document.querySelector(`[data-responder="${CSS.escape(e.target.dataset.resp)}"]`).click();
+});
 
 $("pedidos").addEventListener("click", async (e) => {
   const id = e.target.dataset.cancelar;
@@ -165,12 +209,12 @@ $("pedidos").addEventListener("click", async (e) => {
         estado: "cancelado", rastreo: "",
         productos: (p.items || []).map((i) => `${i.cant} x ${i.nombre}`).join(", ").slice(0, 300),
         actualizado: serverTimestamp()
-      });
+      }, { merge: true });
     } catch (err) { console.warn(err); }
     pintar();
   } catch (err) {
     console.error(err);
     e.target.disabled = false;
-    alert("No se pudo cancelar. Escríbenos por WhatsApp.");
+    alert("No se pudo cancelar. Escríbenos por el chat de ayuda.");
   }
 });

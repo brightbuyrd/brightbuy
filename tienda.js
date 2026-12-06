@@ -26,10 +26,18 @@ let productos = [];
 // ---------- Cuenta del cliente ----------
 let usuario = null;
 if (configurado) onAuthStateChanged(auth, async (u) => {
+  if (u && u.isAnonymous) u = null;   // visitante del chat, no tiene cuenta
   usuario = u;
   $("btnCuenta").textContent = u ? "👤 Mis pedidos" : "👤 Entrar";
   $("avisoCuenta").classList.toggle("oculto", !!u);
   if (!u) return;
+  // ¿Hay mensajes nuevos de la tienda en sus pedidos?
+  try {
+    const snap = await getDocs(query(collection(db, "pedidos"), where("uid", "==", u.uid)));
+    const visto = (id) => { try { return Number(localStorage.getItem("visto_" + id) || 0); } catch { return 0; } };
+    const nuevos = snap.docs.filter((d) => (d.data().mensajes || []).some((m) => m.de === "tienda" && m.fecha > visto(d.id))).length;
+    if (nuevos) $("btnCuenta").textContent = `📩 Mis pedidos (${nuevos})`;
+  } catch {}
   try {
     const d = await getDoc(doc(db, "clientes", u.uid));
     if (d.exists()) {
@@ -130,7 +138,7 @@ function textoBoton() {
     $("notaEnviar").textContent = `Se abre PayPal para pagar con tu cuenta o con tarjeta. Incluye ${tienda.comisionPaypal ?? 6}% de comisión de PayPal.`;
   } else {
     $("enviar").textContent = "Enviar pedido";
-    $("notaEnviar").textContent = "Te escribiremos por WhatsApp con los datos para la transferencia.";
+    $("notaEnviar").textContent = "Te confirmamos y te pasamos los datos para la transferencia por aquí.";
   }
 }
 document.querySelectorAll('input[name="metodo"]').forEach((r) => r.addEventListener("change", textoBoton));
@@ -150,6 +158,7 @@ $("lista").addEventListener("click", (e) => {
 document.querySelectorAll('input[name="zona"]').forEach((r) =>
   r.addEventListener("change", () => $("fuera").classList.toggle("oculto", $("form").zona.value !== "fuera")));
 $("cerrarListo").onclick = () => $("listo").classList.add("oculto");
+$("waListo").addEventListener("click", () => $("listo").classList.add("oculto"));
 
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -160,7 +169,7 @@ $("form").addEventListener("submit", async (e) => {
   const fuera = f.get("zona") === "fuera";
   const lugar = fuera ? String(f.get("lugar") || "").trim() : tienda.zonaEntrega;
 
-  if (telefono.replace(/\D/g, "").length < 10) { $("error").textContent = "Escribe un número de WhatsApp válido."; return; }
+  if (telefono.replace(/\D/g, "").length < 10) { $("error").textContent = "Escribe un número de teléfono válido."; return; }
   if (fuera && !lugar) { $("error").textContent = "Dinos en qué pueblo o sector estás."; return; }
 
   const pago = metodo();
@@ -195,17 +204,13 @@ $("form").addEventListener("submit", async (e) => {
       $("btnPaypal").href = pp.url;
       $("montoPaypal").textContent = "US$ " + pp.usd.toFixed(2);
       $("notaPaypal").textContent =
-        `Incluye ${tienda.comisionPaypal ?? 6}% de comisión de PayPal. Si prefieres pagar por transferencia en pesos (${dinero(pedido.total)}), te lo decimos por WhatsApp.`;
+        `Incluye ${tienda.comisionPaypal ?? 6}% de comisión de PayPal. Si prefieres pagar por transferencia en pesos (${dinero(pedido.total)}), te lo decimos por el chat.`;
     }
     $("pagoToke").classList.toggle("oculto", pago !== "toke");
     if (pago === "toke") { $("montoToke").textContent = dinero(pedido.total); $("montoToke2").textContent = dinero(pedido.total); }
     carrito = []; guardar(); $("form").reset(); metodoInicial(); pintarCarrito(); $("fuera").classList.add("oculto");
     $("panel").classList.add("oculto");
-    $("waListo").textContent = pago === "toke" ? "📸 Enviar comprobante por WhatsApp" : "Escribir ahora por WhatsApp";
-    $("waListo").href = `https://wa.me/${tienda.whatsapp}?text=` +
-      encodeURIComponent(pago === "toke"
-        ? `Hola, hice un pedido en ${tienda.nombre} a nombre de ${cliente} y ya pagué ${dinero(pedido.total)} por Toke. Aquí va el comprobante 👇\nSeguimiento: ${segui}`
-        : `Hola, acabo de hacer un pedido en ${tienda.nombre} a nombre de ${cliente}.\nSeguimiento: ${segui}`);
+    $("waListo").textContent = pago === "toke" ? "💬 Avisar que ya pagué" : "💬 Abrir el chat";
     $("listo").classList.remove("oculto");
   } catch (err) {
     console.error(err);

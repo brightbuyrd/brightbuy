@@ -36,7 +36,7 @@
       <h3>Tus datos</h3>
       <p class="chico" id="avisoCuenta"><a href="mi-cuenta.html">Entra o crea tu cuenta</a> para ver tus pedidos cuando quieras.</p>
       <input name="cliente" required maxlength="70" placeholder="Tu nombre">
-      <input name="telefono" required maxlength="20" inputmode="tel" placeholder="Tu WhatsApp (ej: 809-555-1234)">
+      <input name="telefono" required maxlength="20" inputmode="tel" placeholder="Tu teléfono (ej: 809-555-1234)">
 
       <p class="label">¿Dónde estás?</p>
       <label class="op"><input type="radio" name="zona" value="dentro" checked> <span id="txtDentro"></span></label>
@@ -59,7 +59,7 @@
 
       <p id="error" class="error"></p>
       <button class="btn" id="enviar" type="submit">Enviar pedido</button>
-      <p class="chico" id="notaEnviar">Te escribiremos por WhatsApp para confirmar tu pedido.</p>
+      <p class="chico" id="notaEnviar">Te confirmamos tu pedido por aquí, en Mi cuenta.</p>
     </form>
   </div>
 </div>
@@ -68,7 +68,7 @@
 <div id="listo" class="panel panel-centro oculto">
   <div class="panel-caja">
     <h2>✅ ¡Pedido recibido!</h2>
-    <p>Te escribiremos por WhatsApp pronto para confirmar.</p>
+    <p>Te confirmamos pronto. Si tienes cuenta, lo verás en <b>Mi cuenta</b>.</p>
     <div id="pagoToke" class="oculto" style="background:#fff0f6;border-radius:12px;padding:12px;margin:10px 0">
       <p style="margin:0 0 4px"><b>📱 Paga con Toke</b></p>
       <p style="margin:0 0 8px;font-size:1.05rem">Monto a pagar: <b id="montoToke" style="font-size:1.3rem;color:#6a2bd9"></b></p>
@@ -78,7 +78,7 @@
       <p class="chico" style="margin:4px 0">O escanea este código con Toke, App Popular o Qik:</p>
       <img id="imgToke" alt="Código QR de Toke" style="width:200px;max-width:100%;border-radius:10px;background:#fff">
       <p class="chico" style="margin:6px 0">⚠️ Escribe el monto exacto: <b id="montoToke2"></b></p>
-      <p class="chico" style="margin:0"><b>Cuando pagues, mándanos la captura del pago por WhatsApp 👇</b></p>
+      <p class="chico" style="margin:0"><b>Cuando pagues, escríbenos "ya pagué" en el chat 👇 y lo verificamos.</b></p>
     </div>
     <div id="pagoPaypal" class="oculto" style="background:#f3f7ff;border-radius:12px;padding:12px;margin:10px 0">
       <p style="margin:0 0 8px"><b>Termina tu pago en PayPal.</b> Si no se abrió, toca aquí:</p>
@@ -89,7 +89,7 @@
     </div>
     <p><a id="linkSegui" class="btn" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener">📍 Ver mi pedido</a></p>
     <p class="chico" id="notaSegui">Guarda ese link para ver por dónde va tu pedido.</p>
-    <p><a id="waListo" class="wa" target="_blank" rel="noopener">Escribir ahora por WhatsApp</a></p>
+    <p><button id="waListo" class="btn" data-abrir-chat>💬 Abrir el chat</button></p>
     <button class="btn-sec" id="cerrarListo">Seguir viendo</button>
   </div>
 </div>
