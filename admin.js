@@ -193,31 +193,79 @@ function extraerProducto(base) {
   const titulo = (txt("#productTitle") || m("og:title") || document.title || "").trim();
   const fotos = [];
   const vistas = [];
+  // Saca el link de una imagen (también las que cargan tarde: data-src, srcset)
+  const urlDe = (x) => {
+    let u = x.currentSrc || x.getAttribute("data-src") || x.getAttribute("data-original") || x.getAttribute("data-lazy-src") || x.src || "";
+    const ss = x.getAttribute("srcset") || x.getAttribute("data-srcset");
+    if (ss) {
+      const partes = ss.split(",").map((p) => p.trim().split(/\s+/)).filter((p) => p[0]);
+      partes.sort((a, b) => parseFloat(b[1] || 0) - parseFloat(a[1] || 0));
+      if (partes[0]) u = partes[0][0];
+    }
+    if (u.startsWith("//")) u = location.protocol + u;
+    return u;
+  };
+  // Pasar miniaturas a tamaño grande (Temu, Shein, AliExpress)
+  const grande = (u) => {
+    if (/kwcdn\.com/.test(u)) u = u.split("?")[0];
+    u = u.replace(/_thumbnail_\d+x\d*/i, "");
+    u = u.replace(/(\.(jpe?g|png|webp))_\d+x\d+[^/]*$/i, "$1");
+    return u;
+  };
+  // Fotos de reseñas, comentarios y recomendados: NO
+  const esDeResena = (x) => !!x.closest('[id*="review" i], [class*="review" i], [id*="cm_cr" i], [class*="comment" i], [id*="comment" i], [class*="recommend" i], [id*="similar" i], [class*="similar" i], [data-hook*="review"]');
   const foto = (u) => {
-    if (!u || !/^https?:/.test(u) || /sprite|pixel|transparent|play-icon|\.gif|\.svg|logo|icon/i.test(u)) return;
+    if (!u) return;
+    u = grande(u);
+    if (!/^https?:/.test(u) || /sprite|pixel|transparent|play-icon|\.gif|\.svg|logo|icon|avatar|banner/i.test(u)) return;
     const clave = u.split("?")[0].replace(/\._[^/]+_(?=\.\w+$)/, "");   // misma foto en otro tamaño = repetida
     if (!vistas.includes(clave) && fotos.length < 10) { vistas.push(clave); fotos.push(u); }
   };
-  // Amazon: foto principal + miniaturas en grande
+  // Amazon: la lista completa de fotos viene escondida en la página ("colorImages")
   const li = document.querySelector("#landingImage, #imgBlkFront");
   if (li) {
+    for (const sc of document.scripts) {
+      const t = sc.textContent || "";
+      if (!t.includes("colorImages")) continue;
+      const parte = t.slice(t.indexOf("colorImages"), t.indexOf("colorImages") + 20000);
+      const ini = parte.indexOf("'initial'") >= 0 ? parte.indexOf("'initial'") : parte.indexOf('"initial"');
+      const trozo = parte.slice(ini, parte.indexOf("]", ini) + 1);
+      (trozo.match(/"(hiRes|large)":"(https:[^"]+)"/g) || []).forEach((x) => {
+        const u = x.split('":"')[1].slice(0, -1);
+        if (!/"hiRes":"null/.test(x)) foto(u);
+      });
+      break;
+    }
     try {
       const dyn = JSON.parse(li.getAttribute("data-a-dynamic-image") || "{}");
       const k = Object.keys(dyn).sort((a, b) => dyn[b][0] * dyn[b][1] - dyn[a][0] * dyn[a][1])[0];
       foto(li.getAttribute("data-old-hires") || k || li.src);
     } catch (e) { foto(li.src); }
     document.querySelectorAll("#altImages li img, #imageBlock_feature_div li img").forEach((x) => {
-      if (x.closest(".videoThumbnail, .videoBlockIngress, [class*='video']")) return;
+      if (x.closest(".videoThumbnail, .videoBlockIngress, [class*='video']") || esDeResena(x)) return;
       foto(x.src.replace(/\._[^/]+_\.(jpg|jpeg|png|webp)$/i, "._AC_SL1200_.$1"));
     });
   }
+  // Otras tiendas: la foto del producto es la más grande ARRIBA de la página;
+  // las demás fotos son las de su misma galería (no los banners ni recomendados)
   foto(m("og:image"));
-  // Otras tiendas: las imágenes grandes de la página
-  if (fotos.length < 6) {
-    [...document.images]
-      .filter((x) => x.naturalWidth >= 300 && x.naturalHeight >= 300)
-      .sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight)
-      .forEach((x) => foto(x.currentSrc || x.src));
+  if (!li) {
+    const arriba = [...document.images]
+      .map((x) => ({ x, r: x.getBoundingClientRect() }))
+      .filter((o) => o.r.width >= 200 && o.r.height >= 200 && o.r.top + window.scrollY < 1400 && o.r.left < window.innerWidth * 0.75 && !esDeResena(o.x));
+    arriba.sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height);
+    const principal = arriba[0] && arriba[0].x;
+    if (principal) {
+      foto(urlDe(principal));
+      let c = principal.parentElement, galeria = null;
+      for (let i = 0; i < 8 && c && c !== document.body; i++, c = c.parentElement) {
+        const n = c.querySelectorAll("img").length;
+        if (n > 40) break;               // ya es media página: parar
+        if (n >= 3) galeria = c;         // contenedor con varias fotos = galería
+        if (n >= 5) break;
+      }
+      if (galeria) galeria.querySelectorAll("img").forEach((x) => { if (!esDeResena(x)) foto(urlDe(x)); });
+    }
   }
   // Colores / opciones
   const colores = [];
