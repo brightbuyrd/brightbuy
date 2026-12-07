@@ -1,5 +1,6 @@
 import { db, auth, configurado, esc, dinero, telWa, FOTO_VACIA, linkPaypal } from "./firebase.js";
 import { tienda } from "./config.js";
+import { textoDireccion } from "./direcciones.js";
 import { collection, getDocs, getDoc, doc, query, orderBy, updateDoc, deleteDoc, writeBatch, serverTimestamp, setDoc, addDoc, onSnapshot }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut }
@@ -102,6 +103,7 @@ function pintarProductos() {
       </div>
       <input type="number" min="0" value="${Number(p.precio) || 0}" data-precio="${esc(p.id)}" title="Precio de venta">
       ${pr.link ? `<a class="btn-sec" href="${esc(pr.link)}" target="_blank" rel="noopener">Link</a>` : ""}
+      <button class="btn-sec" data-editar="${esc(p.id)}">✏️ Editar</button>
       <button class="btn-sec" data-toggle="${esc(p.id)}">${p.activo ? "Ocultar" : "Mostrar"}</button>
       <button class="btn-rojo" data-borrar="${esc(p.id)}">Borrar</button>
     </div>`;
@@ -478,6 +480,7 @@ async function cargarPedidos() {
 }
 
 function textoEntrega(p) {
+  if (p.entrega === "casillero") return `📦 Enviar directo a su casillero / dirección (${p.lugar})`;
   if (p.entrega === "domicilio") return `🏠 Domicilio en ${tienda.zonaEntrega}`;
   if (p.entrega === "envio") return `🚚 Quiere envío a ${p.lugar}`;
   return `🙋 Pasa a buscarlo (está en ${p.lugar})`;
@@ -486,7 +489,8 @@ function textoEntrega(p) {
 function mensajeWa(p) {
   const items = (p.items || []).map((i) => `- ${i.cant} x ${i.nombre}${i.opcion ? " — " + i.opcion : ""} (${dinero(i.precio * i.cant)})`).join("\n");
   let entrega;
-  if (p.entrega === "domicilio") entrega = `Te lo llevo a tu casa aquí en ${tienda.zonaEntrega}.`;
+  if (p.entrega === "casillero") entrega = `Lo enviamos directo a tu dirección: ${p.direccion?.alias || p.lugar}.`;
+  else if (p.entrega === "domicilio") entrega = `Te lo llevo a tu casa aquí en ${tienda.zonaEntrega}.`;
   else if (p.entrega === "envio") entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, el envío se paga aparte. Te digo cuánto sale.`;
   else entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, tendrías que pasar a buscarlo aquí en ${tienda.zonaEntrega}.`;
   return `Hola ${p.cliente} 👋, te escribo de ${tienda.nombre} por tu pedido:\n${items}\nTotal: ${dinero(p.total)}\n\n${entrega}\nTarda más o menos ${tienda.diasEntrega} en llegar.\n\n¿Confirmas que lo quieres? Para pedirlo necesito el pago:` +
@@ -581,6 +585,11 @@ function pintarPedidos() {
         </select>
       </div>
       <span class="etq">${esc(textoEntrega(p))}</span>
+      ${p.direccion ? `<div class="hilo" style="max-height:none;background:#eef6ff">
+        <b style="font-size:.85rem">📦 Dirección de envío ${p.direccion.alias ? "· " + esc(p.direccion.alias) : ""}</b>
+        <span style="white-space:pre-line;font-size:.9rem">${esc(textoDireccion(p.direccion))}</span>
+        <div><button class="btn-sec" data-copiardir="${esc(p.id)}">📋 Copiar dirección</button></div>
+      </div>` : ""}
       <ul>
         ${(p.items || []).map((i) => {
           const pr = privado[i.id];
@@ -639,7 +648,14 @@ $("pedidos").addEventListener("change", (e) => {
 });
 
 $("pedidos").addEventListener("click", async (e) => {
-  const idM = e.target.dataset.enviarmsg, idC = e.target.dataset.cancelarp;
+  const idM = e.target.dataset.enviarmsg, idC = e.target.dataset.cancelarp, idD = e.target.dataset.copiardir;
+  if (idD) {
+    const p = pedidos.find((x) => x.id === idD);
+    try { await navigator.clipboard.writeText(textoDireccion(p.direccion)); e.target.textContent = "✅ ¡Copiada! Pégala en la tienda"; }
+    catch { prompt("Copia la dirección:", textoDireccion(p.direccion).replace(/\n/g, ", ")); }
+    setTimeout(() => { e.target.textContent = "📋 Copiar dirección"; }, 2500);
+    return;
+  }
   if (idM) {
     const p = pedidos.find((x) => x.id === idM);
     const caja = document.querySelector(`[data-msg="${CSS.escape(idM)}"]`);

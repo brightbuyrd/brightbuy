@@ -60,6 +60,21 @@
       </details>
     </div>
 
+    <div class="caja">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">📍 Mis direcciones</h2>
+        <button class="btn-sec" id="btnNuevaDir">➕ Agregar dirección</button>
+      </div>
+      <p class="chico" style="margin:4px 0 8px">Tus casilleros o casas. La que tiene ⭐ sale primero cuando compras.</p>
+      <div id="listaDir"></div>
+      <div id="formDir" class="oculto" style="margin-top:8px">
+        <div id="camposDir"></div>
+        <p id="errDir" class="error"></p>
+        <button class="btn" id="guardarDir">Guardar dirección</button>
+        <button class="btn-sec" id="cancelarDir">Cancelar</button>
+      </div>
+    </div>
+
     <h2>Mis pedidos</h2>
     <div class="chips" id="chips">
       <button class="chip activa" data-f="todos">Todos</button>

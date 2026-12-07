@@ -128,7 +128,8 @@ service cloud.firestore {
 
       // cualquiera puede crear un pedido (con o sin cuenta)
       allow create: if
-        request.resource.data.keys().hasOnly(['cliente','telefono','zona','lugar','entrega','nota','items','total','estado','fecha','uid'])
+        request.resource.data.keys().hasOnly(['cliente','telefono','zona','lugar','entrega','nota','items','total','estado','fecha','uid','direccion'])
+        && (!('direccion' in request.resource.data) || (request.resource.data.direccion is map && request.resource.data.direccion.size() <= 12))
         && (!('uid' in request.resource.data) || dueno(request.resource.data.uid))
         && request.resource.data.estado == 'nuevo'
         && request.resource.data.fecha == request.time

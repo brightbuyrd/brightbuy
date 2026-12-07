@@ -1,5 +1,6 @@
 import { db, auth, configurado, esc, dinero, linkPaypal } from "./firebase.js";
 import { tienda } from "./config.js";
+import { formularioHtml, leerFormulario, validar, nuevoId, textoDireccion } from "./direcciones.js";
 import { collection, getDocs, getDoc, setDoc, doc, query, where, updateDoc, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged, signOut, sendPasswordResetEmail }
@@ -82,16 +83,69 @@ if (configurado) onAuthStateChanged(auth, async (u) => {
   $("hola").textContent = (datos.nombre || u.email).split(" ")[0];
   $("dNombre").value = datos.nombre || "";
   $("dTelefono").value = datos.telefono || "";
+  direcciones = datos.direcciones || [];
+  dirPred = datos.dirPredeterminada || "";
+  pintarDir();
   cargarPedidos();
 });
 
 $("guardarDatos").onclick = async () => {
   if (!usuario) return;
   await setDoc(doc(db, "clientes", usuario.uid),
-    { nombre: $("dNombre").value.trim(), telefono: $("dTelefono").value.trim(), correo: usuario.email });
+    { nombre: $("dNombre").value.trim(), telefono: $("dTelefono").value.trim(), correo: usuario.email }, { merge: true });
   $("msgDatos").textContent = "✅ Guardado";
   $("hola").textContent = ($("dNombre").value.trim() || usuario.email).split(" ")[0];
 };
+
+// ---------- Mis direcciones ----------
+let direcciones = [], dirPred = "", editandoDir = null;
+
+async function guardarDirecciones() {
+  if (!direcciones.find((d) => d.id === dirPred)) dirPred = direcciones[0]?.id || "";
+  await setDoc(doc(db, "clientes", usuario.uid), { direcciones, dirPredeterminada: dirPred }, { merge: true });
+  pintarDir();
+}
+
+function pintarDir() {
+  $("listaDir").innerHTML = direcciones.length ? direcciones.map((d) => `
+    <div class="caja" style="margin:0 0 8px;${d.id === dirPred ? "border-color:var(--verde)" : ""}">
+      <b>${d.id === dirPred ? "⭐ " : ""}${esc(d.alias || "Dirección")}</b>
+      ${d.id === dirPred ? `<span class="chico"> · predeterminada</span>` : ""}
+      <p class="chico" style="white-space:pre-line;margin:4px 0">${esc(textoDireccion(d))}</p>
+      <div class="fila" style="justify-content:flex-start">
+        ${d.id !== dirPred ? `<button class="btn-sec" style="flex:0 0 auto" data-pred="${esc(d.id)}">⭐ Usar siempre esta</button>` : ""}
+        <button class="btn-sec" style="flex:0 0 auto" data-editdir="${esc(d.id)}">✏️ Editar</button>
+        <button class="btn-rojo" style="flex:0 0 auto" data-borrardir="${esc(d.id)}">Borrar</button>
+      </div>
+    </div>`).join("") : `<p class="chico">No tienes direcciones guardadas. Agrega tu casillero para comprar más rápido. 📦</p>`;
+}
+
+function abrirFormDir(d = {}) {
+  editandoDir = d.id || null;
+  $("camposDir").innerHTML = formularioHtml("md", d);
+  $("errDir").textContent = "";
+  $("formDir").classList.remove("oculto");
+  $("md_alias").focus();
+}
+$("btnNuevaDir").onclick = () => abrirFormDir();
+$("cancelarDir").onclick = () => $("formDir").classList.add("oculto");
+$("guardarDir").onclick = async () => {
+  const d = leerFormulario("md");
+  const falta = validar(d);
+  if (falta) { $("errDir").textContent = falta; return; }
+  if (editandoDir) direcciones = direcciones.map((x) => x.id === editandoDir ? { ...d, id: editandoDir } : x);
+  else { d.id = nuevoId(); direcciones.push(d); if (!dirPred) dirPred = d.id; }
+  $("guardarDir").disabled = true;
+  try { await guardarDirecciones(); $("formDir").classList.add("oculto"); }
+  catch (e) { console.error(e); $("errDir").textContent = "No se pudo guardar. Intenta otra vez."; }
+  $("guardarDir").disabled = false;
+};
+$("listaDir").addEventListener("click", async (e) => {
+  const t = e.target.dataset;
+  if (t.pred) { dirPred = t.pred; await guardarDirecciones(); }
+  if (t.editdir) abrirFormDir(direcciones.find((d) => d.id === t.editdir));
+  if (t.borrardir && confirm("¿Borrar esta dirección?")) { direcciones = direcciones.filter((d) => d.id !== t.borrardir); await guardarDirecciones(); }
+});
 
 // ---------- Pedidos ----------
 async function cargarPedidos() {
@@ -180,6 +234,7 @@ function pintar() {
       <ul style="margin:10px 0;padding-left:18px;font-size:.9rem">
         ${(p.items || []).map((i) => `<li>${i.cant} x ${esc(i.nombre)}${i.opcion ? ` (🎨 ${esc(i.opcion)})` : ""} — ${dinero(i.precio * i.cant)}</li>`).join("")}
       </ul>
+      ${p.direccion ? `<p class="chico" style="margin:4px 0">📦 Se envía a: <b>${esc(p.direccion.alias || p.direccion.nombre)}</b> (${esc(p.direccion.ciudad)}, ${esc(p.direccion.estado)})</p>` : ""}
       <p style="margin:4px 0"><b>Total: ${dinero(p.total)}</b> <span class="chico">${esc(formaPago(p.nota))}</span></p>
       ${p.rastreo ? `<p class="chico">Rastreo: <b>${esc(p.rastreo)}</b></p>` : ""}
       ${bloqueResenas(p)}

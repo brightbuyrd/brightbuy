@@ -1,6 +1,7 @@
 import { db, auth, configurado, esc, dinero, FOTO_VACIA, linkPaypal } from "./firebase.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { formularioHtml, leerFormulario, validar, nuevoId } from "./direcciones.js";
+import { getDoc, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { tienda } from "./config.js";
 import { collection, getDocs, query, where, addDoc, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -25,11 +26,14 @@ let productos = [];
 
 // ---------- Cuenta del cliente ----------
 let usuario = null;
+let misDirecciones = [], dirPredeterminada = "";
 if (configurado) onAuthStateChanged(auth, async (u) => {
   if (u && u.isAnonymous) u = null;   // visitante del chat, no tiene cuenta
   usuario = u;
   $("btnCuenta").textContent = u ? "👤 Mis pedidos" : "👤 Entrar";
   $("avisoCuenta").classList.toggle("oculto", !!u);
+  misDirecciones = []; dirPredeterminada = "";
+  pintarDirecciones();
   if (!u) return;
   // ¿Hay mensajes nuevos de la tienda en sus pedidos?
   try {
@@ -44,9 +48,31 @@ if (configurado) onAuthStateChanged(auth, async (u) => {
       const f = $("form");
       if (!f.cliente.value) f.cliente.value = d.data().nombre || "";
       if (!f.telefono.value) f.telefono.value = d.data().telefono || "";
+      misDirecciones = d.data().direcciones || [];
+      dirPredeterminada = d.data().dirPredeterminada || "";
+      pintarDirecciones();
     }
   } catch {}
 });
+
+// ---------- Enviar a casillero / otra dirección ----------
+function pintarDirecciones() {
+  const hay = misDirecciones.length > 0;
+  $("dirGuardadas").innerHTML = hay ? `
+    <p class="label" style="margin-top:0">Enviar a:</p>
+    <select id="dirElegida">
+      ${misDirecciones.map((d) => `<option value="${esc(d.id)}" ${d.id === (dirPredeterminada || misDirecciones[0].id) ? "selected" : ""}>${d.id === dirPredeterminada ? "⭐ " : ""}${esc(d.alias || d.nombre)} — ${esc(d.ciudad)}, ${esc(d.estado)}</option>`).join("")}
+      <option value="nueva">➕ Usar otra dirección</option>
+    </select>` : "";
+  $("dirNueva").innerHTML = formularioHtml("dn");
+  mostrarNueva();
+}
+function mostrarNueva() {
+  const nueva = !misDirecciones.length || $("dirElegida")?.value === "nueva";
+  $("dirNueva").classList.toggle("oculto", !nueva);
+  $("dirGuardarOp").classList.toggle("oculto", !(nueva && usuario));
+}
+$("dirGuardadas").addEventListener("change", mostrarNueva);
 
 async function cargar() {
   if (!configurado) {
@@ -254,7 +280,10 @@ $("lista").addEventListener("click", (e) => {
   guardar(); pintarCarrito();
 });
 document.querySelectorAll('input[name="zona"]').forEach((r) =>
-  r.addEventListener("change", () => $("fuera").classList.toggle("oculto", $("form").zona.value !== "fuera")));
+  r.addEventListener("change", () => {
+    $("fuera").classList.toggle("oculto", $("form").zona.value !== "fuera");
+    $("cajaDir").classList.toggle("oculto", $("form").zona.value !== "casillero");
+  }));
 $("cerrarListo").onclick = () => $("listo").classList.add("oculto");
 $("waListo").addEventListener("click", () => $("listo").classList.add("oculto"));
 
@@ -265,18 +294,40 @@ $("form").addEventListener("submit", async (e) => {
   const cliente = String(f.get("cliente") || "").trim();
   const telefono = String(f.get("telefono") || "").trim();
   const fuera = f.get("zona") === "fuera";
-  const lugar = fuera ? String(f.get("lugar") || "").trim() : tienda.zonaEntrega;
+  const casillero = f.get("zona") === "casillero";
+  let lugar = fuera ? String(f.get("lugar") || "").trim() : tienda.zonaEntrega;
 
   if (telefono.replace(/\D/g, "").length < 10) { $("error").textContent = "Escribe un número de teléfono válido."; return; }
   if (fuera && !lugar) { $("error").textContent = "Dinos en qué pueblo o sector estás."; return; }
+
+  // Dirección de casillero / internacional
+  let direccion = null;
+  if (casillero) {
+    const elegida = $("dirElegida")?.value;
+    if (misDirecciones.length && elegida !== "nueva") {
+      direccion = { ...misDirecciones.find((d) => d.id === elegida) };
+    } else {
+      direccion = leerFormulario("dn");
+      const falta = validar(direccion);
+      if (falta) { $("error").textContent = "📦 " + falta; return; }
+      if (usuario && $("dirGuardar").checked) {
+        direccion.id = nuevoId();
+        misDirecciones = [...misDirecciones, direccion];
+        if (!dirPredeterminada) dirPredeterminada = direccion.id;
+        setDoc(doc(db, "clientes", usuario.uid), { direcciones: misDirecciones, dirPredeterminada }, { merge: true }).catch(console.warn);
+      }
+    }
+    delete direccion.id;
+    lugar = `${direccion.ciudad}, ${direccion.estado}`.slice(0, 80);
+  }
 
   const pago = metodo();
   const notaCliente = String(f.get("nota") || "").trim();
   const pedido = {
     cliente, telefono,
-    zona: fuera ? "fuera" : "dentro",
+    zona: casillero ? "casillero" : fuera ? "fuera" : "dentro",
     lugar,
-    entrega: fuera ? String(f.get("entrega")) : "domicilio",
+    entrega: casillero ? "casillero" : fuera ? String(f.get("entrega")) : "domicilio",
     nota: (({ toke: "📱 Paga por Toke. ", paypal: "💳 Paga por PayPal. " }[pago] || "🏦 Paga por transferencia. ") + notaCliente).slice(0, 300),
     items: carrito.map((i) => ({ id: i.id, nombre: i.nombre, precio: i.precio, cant: i.cant, ...(i.opcion ? { opcion: i.opcion } : {}) })),
     total: carrito.reduce((s, i) => s + i.precio * i.cant, 0),
@@ -284,6 +335,7 @@ $("form").addEventListener("submit", async (e) => {
     fecha: serverTimestamp()
   };
   if (usuario) pedido.uid = usuario.uid;
+  if (direccion) pedido.direccion = direccion;
 
   // Abrimos la pestaña de PayPal ya (si se abre después, el navegador la bloquea)
   const ventana = pago === "paypal" ? window.open("", "_blank") : null;
@@ -306,7 +358,7 @@ $("form").addEventListener("submit", async (e) => {
     }
     $("pagoToke").classList.toggle("oculto", pago !== "toke");
     if (pago === "toke") { $("montoToke").textContent = dinero(pedido.total); $("montoToke2").textContent = dinero(pedido.total); }
-    carrito = []; guardar(); $("form").reset(); metodoInicial(); pintarCarrito(); $("fuera").classList.add("oculto");
+    carrito = []; guardar(); $("form").reset(); metodoInicial(); pintarCarrito(); $("fuera").classList.add("oculto"); $("cajaDir").classList.add("oculto"); pintarDirecciones();
     $("panel").classList.add("oculto");
     $("waListo").textContent = pago === "toke" ? "💬 Avisar que ya pagué" : "💬 Abrir el chat";
     $("listo").classList.remove("oculto");

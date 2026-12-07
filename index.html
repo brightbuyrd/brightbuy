@@ -56,6 +56,15 @@
       <label class="op"><input type="radio" name="zona" value="dentro" checked> <span id="txtDentro"></span></label>
       <label class="op"><input type="radio" name="zona" value="fuera"> <span id="txtFuera"></span></label>
 
+      <label class="op"><input type="radio" name="zona" value="casillero"> 📦 A mi casillero u otra dirección (internacional)</label>
+
+      <div id="cajaDir" class="oculto" style="background:#f7f8fa;border-radius:12px;padding:10px;margin:6px 0">
+        <div id="dirGuardadas"></div>
+        <div id="dirNueva"></div>
+        <label class="op oculto" id="dirGuardarOp"><input type="checkbox" id="dirGuardar" checked> Guardar esta dirección en mi cuenta</label>
+        <p class="chico" style="margin:4px 0 0">Lo compramos y lo enviamos directo a esa dirección. El envío del casillero lo pagas tú en tu casillero.</p>
+      </div>
+
       <div id="fuera" class="oculto">
         <input name="lugar" maxlength="80" placeholder="¿En qué pueblo o sector? (ej: Buena Vista)">
         <label class="op"><input type="radio" name="entrega" value="recoger" checked> <span id="txtRecoger"></span></label>

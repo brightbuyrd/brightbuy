@@ -134,3 +134,14 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px; }
 .resenas-tienda .caja { margin: 0; }
 .selector-estrellas button { background: none; border: 0; font-size: 1.6rem; color: #d5d8dd; padding: 0 2px; }
 .selector-estrellas button.on { color: #f4b400; }
+
+/* ---------- Ver foto en grande (admin) ---------- */
+.galeria-admin img { cursor: zoom-in; }
+.visor { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; }
+.visor img { max-width: 92vw; max-height: 82vh; object-fit: contain; background: #fff; border-radius: 8px; }
+.visor .cerrar { position: absolute; top: 14px; right: 18px; background: #fff; border: 0; border-radius: 50%; width: 40px; height: 40px; font-size: 1.2rem; }
+.visor .flecha { position: absolute; top: 50%; transform: translateY(-50%); background: rgba(255,255,255,.9); border: 0; border-radius: 50%; width: 48px; height: 48px; font-size: 1.4rem; }
+.visor .ant { left: 14px; } .visor .sig { right: 14px; }
+.visor .abajo { position: absolute; bottom: 16px; left: 0; right: 0; display: flex; justify-content: center; gap: 10px; align-items: center; color: #fff; }
+.visor .abajo button { background: #fff; border: 0; border-radius: 20px; padding: 9px 16px; font-weight: 600; }
+.visor .abajo .quitar { background: #fde3e1; color: #b3261e; }
