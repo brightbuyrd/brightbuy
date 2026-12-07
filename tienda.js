@@ -62,7 +62,35 @@ async function cargar() {
     console.error(e);
     $("grid").innerHTML = `<p class="vacio">No se pudieron cargar los productos.</p>`;
   }
+  cargarResenas();
 }
+
+// ---------- Reseñas ----------
+let resenas = [];
+async function cargarResenas() {
+  try {
+    const snap = await getDocs(query(collection(db, "resenas"), where("visible", "==", true)));
+    resenas = snap.docs.map((d) => d.data()).sort((a, b) => (b.fecha?.seconds || 0) - (a.fecha?.seconds || 0));
+  } catch (e) { console.warn(e); resenas = []; }
+  pintar();
+  const ult = resenas.filter((r) => r.texto).slice(0, 6);
+  $("seccionResenas").classList.toggle("oculto", !ult.length);
+  $("resenasTienda").innerHTML = ult.map((r) => `
+    <div class="caja">
+      <div class="estrellas">${"★".repeat(r.estrellas)}${"☆".repeat(5 - r.estrellas)}</div>
+      <p style="margin:6px 0">"${esc(r.texto)}"</p>
+      <div class="chico"><b>${esc(r.nombre)}</b> · <span class="verificada">✔ Compra verificada</span><br>${esc(r.producto)}</div>
+    </div>`).join("");
+}
+const resenasDe = (id) => resenas.filter((r) => r.productoId === id);
+function estrellasHtml(id) {
+  const rs = resenasDe(id);
+  if (!rs.length) return "";
+  const prom = rs.reduce((s, r) => s + r.estrellas, 0) / rs.length;
+  const llenas = Math.round(prom);
+  return `<div class="estrellas">${"★".repeat(llenas)}${"☆".repeat(5 - llenas)}<span class="n">${prom.toFixed(1)} (${rs.length})</span></div>`;
+}
+const fotosDe = (p) => (p.imagenes && p.imagenes.length ? p.imagenes : [p.imagen].filter(Boolean));
 
 function pintar() {
   const t = $("buscar").value.trim().toLowerCase();
@@ -73,23 +101,88 @@ function pintar() {
   }
   $("grid").innerHTML = lista.map((p) => `
     <div class="card">
-      <img src="${esc(p.imagen || FOTO_VACIA)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
+      <img src="${esc(p.imagen || FOTO_VACIA)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'" data-ver="${esc(p.id)}">
       <div class="info">
-        <h3>${esc(p.nombre)}</h3>
+        <h3 data-ver="${esc(p.id)}">${esc(p.nombre)}</h3>
+        ${estrellasHtml(p.id)}
+        ${(p.opciones || []).length ? `<span class="chico">🎨 ${p.opciones.length} colores</span>` : ""}
         <div class="precio">${dinero(p.precio)}</div>
-        <button class="btn" data-add="${esc(p.id)}">Agregar 🛒</button>
+        <button class="btn" data-ya="${esc(p.id)}">Comprar ahora</button>
+        <button class="btn-sec" data-add="${esc(p.id)}">Agregar al carrito 🛒</button>
       </div>
     </div>`).join("");
 }
 
-function agregar(id) {
+// ---------- Página del producto ----------
+let fichaOpcion = "";
+function abrirFicha(id) {
   const p = productos.find((x) => x.id === id);
   if (!p) return;
-  const ya = carrito.find((x) => x.id === id);
+  const fotos = fotosDe(p);
+  const rs = resenasDe(id);
+  fichaOpcion = "";
+  $("fichaCont").innerHTML = `
+    <div class="ficha-fotos">
+      <img class="grande" id="fichaGrande" src="${esc(fotos[0] || FOTO_VACIA)}" referrerpolicy="no-referrer" alt="" onerror="this.src='${FOTO_VACIA}'">
+      ${fotos.length > 1 ? `<div class="ficha-miniaturas">${fotos.map((f, i) =>
+        `<img src="${esc(f)}" data-foto="${i}" class="${i === 0 ? "activa" : ""}" referrerpolicy="no-referrer" alt="" onerror="this.remove()">`).join("")}</div>` : ""}
+    </div>
+    <h2 style="margin:10px 0 4px;font-size:1.15rem">${esc(p.nombre)}</h2>
+    ${estrellasHtml(id)}
+    <div class="precio" style="font-size:1.4rem;margin:6px 0">${dinero(p.precio)}</div>
+    ${p.descripcion ? `<p class="chico" style="font-size:.9rem;color:var(--texto)">${esc(p.descripcion)}</p>` : ""}
+    ${(p.opciones || []).length ? `<p class="label">Escoge el color:</p>
+      <div class="opciones" id="fichaOpciones">${p.opciones.map((o) => `<button type="button" data-op="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
+    <p id="fichaError" class="error"></p>
+    <button class="btn" style="width:100%;padding:13px;margin-bottom:8px" data-ficha="ya">⚡ Comprar ahora</button>
+    <button class="btn-sec" style="width:100%;padding:12px" data-ficha="add">🛒 Agregar al carrito</button>
+    <p class="chico" style="text-align:center">🚚 Llega en ${esc(tienda.diasEntrega)} · Entrega en ${esc(tienda.zonaEntrega)}</p>
+    <h3 style="margin:18px 0 4px">Reseñas ${rs.length ? `(${rs.length})` : ""}</h3>
+    ${rs.length ? rs.map((r) => `
+      <div class="resena">
+        <div class="estrellas">${"★".repeat(r.estrellas)}${"☆".repeat(5 - r.estrellas)}</div>
+        <span class="quien">${esc(r.nombre)}</span> <span class="verificada">✔ Compra verificada</span>
+        ${r.texto ? `<p style="margin:4px 0">${esc(r.texto)}</p>` : ""}
+      </div>`).join("") : `<p class="chico">Todavía no tiene reseñas. ¡Sé el primero en comprarlo!</p>`}`;
+  $("ficha").dataset.id = id;
+  $("ficha").classList.remove("oculto");
+  $("ficha").querySelector(".panel-caja").scrollTop = 0;
+}
+
+$("fichaCont").addEventListener("click", (e) => {
+  const t = e.target.dataset;
+  if (t.foto !== undefined) {
+    $("fichaGrande").src = e.target.src;
+    document.querySelectorAll(".ficha-miniaturas img").forEach((x) => x.classList.toggle("activa", x === e.target));
+  }
+  if (t.op !== undefined) {
+    fichaOpcion = t.op;
+    document.querySelectorAll("#fichaOpciones button").forEach((x) => x.classList.toggle("activa", x === e.target));
+    $("fichaError").textContent = "";
+  }
+  if (t.ficha) {
+    const p = productos.find((x) => x.id === $("ficha").dataset.id);
+    if ((p.opciones || []).length && !fichaOpcion) { $("fichaError").textContent = "👆 Escoge un color primero."; return; }
+    $("ficha").classList.add("oculto");
+    agregar(p.id, fichaOpcion, t.ficha === "ya");
+  }
+});
+$("cerrarFicha").onclick = () => $("ficha").classList.add("oculto");
+$("ficha").addEventListener("click", (e) => { if (e.target.id === "ficha") $("ficha").classList.add("oculto"); });
+
+function agregar(id, opcion = "", comprarYa = false) {
+  const p = productos.find((x) => x.id === id);
+  if (!p) return;
+  if ((p.opciones || []).length && !opcion) { abrirFicha(id); return; }   // tiene colores: que escoja primero
+  const ya = carrito.find((x) => x.id === id && (x.opcion || "") === opcion);
   if (ya) ya.cant++;
-  else carrito.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio) || 0, imagen: p.imagen || "", cant: 1 });
+  else carrito.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio) || 0, imagen: p.imagen || "", cant: 1, ...(opcion ? { opcion } : {}) });
   guardar(); pintarCarrito();
   $("btnCarrito").animate([{ transform: "scale(1.2)" }, { transform: "scale(1)" }], 250);
+  if (comprarYa) {
+    $("panel").classList.remove("oculto");
+    setTimeout(() => $("form").scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+  }
 }
 
 function pintarCarrito() {
@@ -98,7 +191,7 @@ function pintarCarrito() {
   $("lista").innerHTML = carrito.length ? carrito.map((i, n) => `
     <div class="item">
       <img src="${esc(i.imagen || FOTO_VACIA)}" alt="" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
-      <div class="n">${esc(i.nombre)}<br><b>${dinero(i.precio)}</b></div>
+      <div class="n">${esc(i.nombre)}${i.opcion ? `<br><span class="chico">🎨 ${esc(i.opcion)}</span>` : ""}<br><b>${dinero(i.precio)}</b></div>
       <div class="cant">
         <button data-menos="${n}">−</button><span>${i.cant}</span><button data-mas="${n}">+</button>
       </div>
@@ -145,7 +238,12 @@ document.querySelectorAll('input[name="metodo"]').forEach((r) => r.addEventListe
 
 // ---------- Eventos ----------
 $("buscar").addEventListener("input", pintar);
-$("grid").addEventListener("click", (e) => { const id = e.target.dataset.add; if (id) agregar(id); });
+$("grid").addEventListener("click", (e) => {
+  const t = e.target.dataset;
+  if (t.ver) abrirFicha(t.ver);
+  if (t.add) agregar(t.add);
+  if (t.ya) agregar(t.ya, "", true);
+});
 $("btnCarrito").onclick = () => $("panel").classList.remove("oculto");
 $("cerrar").onclick = () => $("panel").classList.add("oculto");
 $("panel").addEventListener("click", (e) => { if (e.target.id === "panel") $("panel").classList.add("oculto"); });
@@ -180,7 +278,7 @@ $("form").addEventListener("submit", async (e) => {
     lugar,
     entrega: fuera ? String(f.get("entrega")) : "domicilio",
     nota: (({ toke: "📱 Paga por Toke. ", paypal: "💳 Paga por PayPal. " }[pago] || "🏦 Paga por transferencia. ") + notaCliente).slice(0, 300),
-    items: carrito.map((i) => ({ id: i.id, nombre: i.nombre, precio: i.precio, cant: i.cant })),
+    items: carrito.map((i) => ({ id: i.id, nombre: i.nombre, precio: i.precio, cant: i.cant, ...(i.opcion ? { opcion: i.opcion } : {}) })),
     total: carrito.reduce((s, i) => s + i.precio * i.cant, 0),
     estado: "nuevo",
     fecha: serverTimestamp()

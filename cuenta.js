@@ -99,6 +99,11 @@ async function cargarPedidos() {
     const snap = await getDocs(query(collection(db, "pedidos"), where("uid", "==", usuario.uid)));
     pedidos = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.fecha?.seconds || 0) - (a.fecha?.seconds || 0));
+    try {
+      const rs = await getDocs(query(collection(db, "resenas"), where("uid", "==", usuario.uid)));
+      misResenas = {};
+      rs.docs.forEach((d) => misResenas[d.id] = d.data());
+    } catch (e) { console.warn(e); }
     pintar();
   } catch (e) {
     console.error(e);
@@ -115,6 +120,28 @@ $("chips").addEventListener("click", (e) => {
 
 const formaPago = (nota = "") =>
   nota.startsWith("📱") ? "📱 Toke" : nota.startsWith("💳") ? "💳 PayPal" : nota.startsWith("🏦") ? "🏦 Transferencia" : "";
+
+// ----- Reseñas (solo pedidos entregados) -----
+let misResenas = {};
+const elegidas = {};   // estrellas escogidas mientras escribe
+
+function bloqueResenas(p) {
+  if (p.estado !== "entregado") return "";
+  return `<div class="hilo" style="background:#fffbea;max-height:none">
+    <b style="font-size:.9rem">⭐ ¿Qué te pareció?</b>
+    ${(p.items || []).map((it, idx) => {
+      const id = `${p.id}_${idx}`, r = misResenas[id];
+      if (r) return `<div class="chico">${esc(it.nombre)}: <span class="estrellas">${"★".repeat(r.estrellas)}${"☆".repeat(5 - r.estrellas)}</span> ✅ ¡Gracias por tu reseña!</div>`;
+      const n = elegidas[id] || 0;
+      return `<div style="border-top:1px solid var(--borde);padding-top:6px">
+        <div class="chico">${esc(it.nombre)}</div>
+        <div class="selector-estrellas">${[1, 2, 3, 4, 5].map((k) => `<button type="button" class="${k <= n ? "on" : ""}" data-star="${id}" data-n="${k}">★</button>`).join("")}</div>
+        <textarea data-rtexto="${id}" maxlength="500" placeholder="Cuéntale a otros cómo te fue (opcional)" style="min-height:50px"></textarea>
+        <button class="btn-sec" data-resenar="${id}" data-idx="${idx}" data-pid="${esc(p.id)}">Publicar reseña</button>
+      </div>`;
+    }).join("")}
+  </div>`;
+}
 
 // ----- Mensajes -----
 const visto = (id) => { try { return Number(localStorage.getItem("visto_" + id) || 0); } catch { return 0; } };
@@ -151,10 +178,11 @@ function pintar() {
         <div style="text-align:right"><span class="estado e-${esc(p.estado)}">${esc(titulo)}</span><br><span class="chico">${esc(sub)}</span></div>
       </div>
       <ul style="margin:10px 0;padding-left:18px;font-size:.9rem">
-        ${(p.items || []).map((i) => `<li>${i.cant} x ${esc(i.nombre)} — ${dinero(i.precio * i.cant)}</li>`).join("")}
+        ${(p.items || []).map((i) => `<li>${i.cant} x ${esc(i.nombre)}${i.opcion ? ` (🎨 ${esc(i.opcion)})` : ""} — ${dinero(i.precio * i.cant)}</li>`).join("")}
       </ul>
       <p style="margin:4px 0"><b>Total: ${dinero(p.total)}</b> <span class="chico">${esc(formaPago(p.nota))}</span></p>
       ${p.rastreo ? `<p class="chico">Rastreo: <b>${esc(p.rastreo)}</b></p>` : ""}
+      ${bloqueResenas(p)}
       ${hilo(p)}
       ${p.estado !== "entregado" || (p.mensajes || []).length ? `
       <div class="fila" style="margin-top:6px">
@@ -171,6 +199,35 @@ function pintar() {
   }).join("");
   setTimeout(() => lista.forEach((p) => marcarVisto(p.id)), 4000);
 }
+
+$("pedidos").addEventListener("click", async (e) => {
+  const t = e.target.dataset;
+  if (t.star) {
+    elegidas[t.star] = Number(t.n);
+    document.querySelectorAll(`[data-star="${CSS.escape(t.star)}"]`).forEach((b) => b.classList.toggle("on", Number(b.dataset.n) <= elegidas[t.star]));
+    return;
+  }
+  if (t.resenar) {
+    const estrellas = elegidas[t.resenar] || 0;
+    if (!estrellas) { alert("Toca las estrellas para calificar ⭐"); return; }
+    const p = pedidos.find((x) => x.id === t.pid), idx = Number(t.idx), it = p.items[idx];
+    const texto = (document.querySelector(`[data-rtexto="${CSS.escape(t.resenar)}"]`).value || "").trim().slice(0, 500);
+    const nombre = ($("dNombre").value.trim() || p.cliente || "Cliente").split(" ").slice(0, 2).join(" ").slice(0, 40);
+    e.target.disabled = true;
+    const datos = { uid: usuario.uid, pedidoId: p.id, idx, productoId: it.id, producto: String(it.nombre).slice(0, 120),
+      nombre, estrellas, texto, visible: true, fecha: serverTimestamp() };
+    try {
+      await setDoc(doc(db, "resenas", t.resenar), datos);
+      misResenas[t.resenar] = datos;
+      pintar();
+    } catch (err) {
+      console.error(err);
+      e.target.disabled = false;
+      alert("No se pudo publicar. Intenta otra vez.");
+    }
+    return;
+  }
+});
 
 $("pedidos").addEventListener("click", async (e) => {
   const idR = e.target.dataset.responder;
@@ -207,7 +264,7 @@ $("pedidos").addEventListener("click", async (e) => {
     try {
       await setDoc(doc(db, "seguimiento", id), {
         estado: "cancelado", rastreo: "",
-        productos: (p.items || []).map((i) => `${i.cant} x ${i.nombre}`).join(", ").slice(0, 300),
+        productos: (p.items || []).map((i) => `${i.cant} x ${i.nombre}${i.opcion ? " (" + i.opcion + ")" : ""}`).join(", ").slice(0, 300),
         actualizado: serverTimestamp()
       }, { merge: true });
     } catch (err) { console.warn(err); }

@@ -30,6 +30,7 @@
     <button class="tab activa" data-tab="pedidos">📦 Pedidos</button>
     <button class="tab" data-tab="chats">💬 Chats <span id="numChats"></span></button>
     <button class="tab" data-tab="productos">🛍️ Productos</button>
+    <button class="tab" data-tab="resenas">⭐ Reseñas</button>
     <button class="tab" data-tab="reportes">📋 Reportes y errores <span id="numReportes"></span></button>
     <a class="tab" href="./" target="_blank" style="text-decoration:none;color:inherit">👀 Ver tienda</a>
   </div>
@@ -56,12 +57,20 @@
   <!-- CHATS -->
   <section id="tab-chats" class="oculto">
     <p class="chico" style="margin-top:0" id="horarioAdmin"></p>
+    <label class="op" style="margin-bottom:8px"><input type="checkbox" id="verCerrados"> Ver también conversaciones terminadas</label>
     <div class="chats-wrap">
       <div class="chats-lista" id="chatsLista"><p class="chico">Cargando...</p></div>
       <div class="chats-conv caja" id="chatConv">
         <p class="chico">Escoge un chat de la lista 👈</p>
       </div>
     </div>
+  </section>
+
+  <!-- RESEÑAS -->
+  <section id="tab-resenas" class="oculto">
+    <p class="chico" style="margin-top:0">Reseñas de clientes que recibieron su pedido. Puedes ocultar o borrar las que no quieras mostrar.</p>
+    <div class="resumen" id="resumenResenas"></div>
+    <div id="listaResenas"><p class="chico">Cargando...</p></div>
   </section>
 
   <!-- REPORTES -->
@@ -102,13 +111,16 @@
       <p id="msgTraer" class="chico"></p>
 
       <div id="nuevo" class="oculto">
-        <div class="vista">
-          <img id="vistaImg" alt="">
-          <div style="flex:1">
-            <input id="pNombre" maxlength="120" placeholder="Nombre que verán los clientes">
-            <input id="pImagen" placeholder="Link de la foto (si no salió sola)">
-          </div>
+        <h2 id="tituloForm" style="font-size:1.05rem;margin:6px 0">Nuevo producto</h2>
+        <input id="pNombre" maxlength="120" placeholder="Nombre que verán los clientes">
+        <p class="chico" style="margin:6px 0 2px"><b>Fotos</b> (la que tiene ⭐ es la principal; toca ⭐ para cambiarla o ✕ para quitarla)</p>
+        <div id="galeria" class="galeria-admin"></div>
+        <div class="fila">
+          <input id="pImagen" placeholder="Agregar otra foto: pega el link de la imagen">
+          <button class="btn-sec" id="agregarFoto" type="button">+ Agregar foto</button>
         </div>
+        <span class="chico">Colores u opciones (separados por coma). Déjalo vacío si no tiene.</span>
+        <input id="pOpciones" maxlength="400" placeholder="Ej: Negro, Blanco, Rosado">
         <div class="caja" style="background:#f7f8fa;margin:8px 0 12px">
           <h2 style="font-size:1rem">🧮 Calculadora</h2>
           <div class="fila">

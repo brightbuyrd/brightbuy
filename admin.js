@@ -49,6 +49,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((b) => b.onclick = () => {
   $("tab-productos").classList.toggle("oculto", b.dataset.tab !== "productos");
   $("tab-reportes").classList.toggle("oculto", b.dataset.tab !== "reportes");
   $("tab-chats").classList.toggle("oculto", b.dataset.tab !== "chats");
+  $("tab-resenas").classList.toggle("oculto", b.dataset.tab !== "resenas");
 });
 
 async function cargarTodo() {
@@ -57,6 +58,7 @@ async function cargarTodo() {
     await cargarProductos();
     await cargarPedidos();
     escucharChats();
+    cargarResenasAdmin().catch((e) => { console.error(e); $("listaResenas").innerHTML = `<p class="chico">No se pudieron cargar. ¿Pegaste las reglas nuevas?</p>`; });
     cargarReportes().catch((e) => {
       console.error(e);
       $("reportes").innerHTML = `<p class="chico">No se pudieron cargar. ¿Pegaste las reglas nuevas en Firebase?</p>`;
@@ -95,7 +97,7 @@ function pintarProductos() {
       <img src="${esc(p.imagen || FOTO_VACIA)}" alt="" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
       <div class="n">
         ${esc(p.nombre)}<br>
-        <span class="chico">Costo ${dinero(pr.costo)} · ${esc(pr.origen || "")}</span>
+        <span class="chico">Costo ${dinero(pr.costo)} · ${esc(pr.origen || "")} · 📷 ${(p.imagenes || [p.imagen].filter(Boolean)).length}${(p.opciones || []).length ? ` · 🎨 ${p.opciones.length}` : ""}</span>
         <span class="ganancia ${gan < 0 ? "mala" : ""}"> · Ganas ${dinero(gan)}</span>
       </div>
       <input type="number" min="0" value="${Number(p.precio) || 0}" data-precio="${esc(p.id)}" title="Precio de venta">
@@ -117,6 +119,16 @@ $("productos").addEventListener("change", async (e) => {
 
 $("productos").addEventListener("click", async (e) => {
   const t = e.target.dataset;
+  if (t.editar) {
+    const p = productos.find((x) => x.id === t.editar), pr = privado[t.editar] || {};
+    abrirFormulario({
+      id: p.id, link: pr.link || "", nombre: p.nombre, precio: p.precio, costo: pr.costo,
+      fotos: p.imagenes?.length ? p.imagenes : [p.imagen].filter(Boolean),
+      opciones: p.opciones || [], descripcion: p.descripcion || ""
+    });
+    $("msgTraer").textContent = "";
+    return;
+  }
   if (t.toggle) {
     const p = productos.find((x) => x.id === t.toggle);
     p.activo = !p.activo;
@@ -165,55 +177,135 @@ $("traer").onclick = async () => {
   const malo = !nombre || nombre.length < 8 || /robot|captcha|sign in|amazon\.com$/i.test(nombre);
   if (malo) nombre = "";
   $("msgTraer").textContent = malo || !imagen
-    ? "⚠️ La tienda no dejó sacar todos los datos. Escribe el nombre tú, y para la foto: abre el producto, mantén presionada la foto > 'Copiar dirección de imagen' y pégala abajo."
+    ? "⚠️ La tienda no dejó sacar todos los datos. Escribe el nombre tú, y para la foto: abre el producto, mantén presionada la foto > 'Copiar dirección de imagen' y pégala en 'Agregar otra foto'. Mejor usa el botón mágico ⭐"
     : "✅ Listo. Revisa el nombre y pon tus precios.";
 
-  $("pNombre").value = nombre.slice(0, 120);
-  $("pImagen").value = imagen;
-  $("pDesc").value = desc.slice(0, 500);
-  $("pCosto").value = ""; $("pPrecio").value = ""; $("cUsd").value = ""; $("cLibras").value = 1; $("cResultado").textContent = "Pon el precio en dólares y te calculo todo.";
-  $("vistaImg").src = imagen || FOTO_VACIA;
-  $("pGanancia").textContent = "—";
-  $("nuevo").classList.remove("oculto");
+  abrirFormulario({ nombre: nombre.slice(0, 120), fotos: imagen ? [imagen] : [], descripcion: desc.slice(0, 500) });
   $("traer").disabled = false;
 };
 
 // ----- Botón mágico (marcador) -----
-// Se ejecuta en la página del producto (tu navegador sí puede leerla) y abre el admin con los datos.
+// Esta función corre DENTRO de la página del producto (Amazon, Temu, Shein...).
+// Saca nombre, varias fotos, colores y precio, y abre tu admin con todo.
+function extraerProducto(base) {
+  const m = (n) => { const e = document.querySelector('meta[property="' + n + '"],meta[name="' + n + '"]'); return e ? e.content : ""; };
+  const txt = (sel) => { const e = document.querySelector(sel); return e ? (e.innerText || e.textContent || "").trim() : ""; };
+  const titulo = (txt("#productTitle") || m("og:title") || document.title || "").trim();
+  const fotos = [];
+  const vistas = [];
+  const foto = (u) => {
+    if (!u || !/^https?:/.test(u) || /sprite|pixel|transparent|play-icon|\.gif|\.svg|logo|icon/i.test(u)) return;
+    const clave = u.split("?")[0].replace(/\._[^/]+_(?=\.\w+$)/, "");   // misma foto en otro tamaño = repetida
+    if (!vistas.includes(clave) && fotos.length < 10) { vistas.push(clave); fotos.push(u); }
+  };
+  // Amazon: foto principal + miniaturas en grande
+  const li = document.querySelector("#landingImage, #imgBlkFront");
+  if (li) {
+    try {
+      const dyn = JSON.parse(li.getAttribute("data-a-dynamic-image") || "{}");
+      const k = Object.keys(dyn).sort((a, b) => dyn[b][0] * dyn[b][1] - dyn[a][0] * dyn[a][1])[0];
+      foto(li.getAttribute("data-old-hires") || k || li.src);
+    } catch (e) { foto(li.src); }
+    document.querySelectorAll("#altImages li img, #imageBlock_feature_div li img").forEach((x) => {
+      if (x.closest(".videoThumbnail, .videoBlockIngress, [class*='video']")) return;
+      foto(x.src.replace(/\._[^/]+_\.(jpg|jpeg|png|webp)$/i, "._AC_SL1200_.$1"));
+    });
+  }
+  foto(m("og:image"));
+  // Otras tiendas: las imágenes grandes de la página
+  if (fotos.length < 6) {
+    [...document.images]
+      .filter((x) => x.naturalWidth >= 300 && x.naturalHeight >= 300)
+      .sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight)
+      .forEach((x) => foto(x.currentSrc || x.src));
+  }
+  // Colores / opciones
+  const colores = [];
+  const color = (c) => {
+    c = (c || "").replace(/^(haz clic para seleccionar|click to select|selecciona|select)\s*/i, "").replace(/\s+/g, " ").trim();
+    if (c && c.length <= 30 && !/^\d+$/.test(c) && !colores.includes(c) && colores.length < 15) colores.push(c);
+  };
+  document.querySelectorAll("#variation_color_name li img, [id^='inline-twister-row-color'] img, #tp-inline-twister-dim-values-container img").forEach((x) => color(x.alt));
+  document.querySelectorAll("#variation_color_name li[title]").forEach((x) => color(x.title));
+  if (!colores.length) document.querySelectorAll("[class*='color'] [aria-label], [class*='Color'] [aria-label], [class*='sku'] [aria-label]").forEach((x) => color(x.getAttribute("aria-label")));
+  // Precio en dólares (si se puede)
+  let usd = txt("#corePrice_feature_div .a-offscreen, #corePriceDisplay_desktop_feature_div .a-offscreen, .a-price .a-offscreen") || m("product:price:amount") || "";
+  usd = (String(usd).replace(/,/g, "").match(/\d+(\.\d+)?/) || [""])[0];
+  const q = (v) => encodeURIComponent(v);
+  window.open(base + "?n=" + q(titulo.slice(0, 200)) + "&fotos=" + q(JSON.stringify(fotos)) + "&colores=" + q(JSON.stringify(colores)) + "&usd=" + q(usd) + "&link=" + q(location.href), "_blank");
+}
 {
   const base = new URL("admin.html", location.href).href;
-  const codigo = `(()=>{const m=n=>{const e=document.querySelector('meta[property="'+n+'"],meta[name="'+n+'"]');return e?e.content:''};`
-    + `let t=(document.querySelector('#productTitle')||{}).innerText||m('og:title')||document.title;`
-    + `let li=document.querySelector('#landingImage');`
-    + `let i=(li&&(li.getAttribute('data-old-hires')||li.src))||m('og:image');`
-    + `if(!i){let b=null,w=0;document.querySelectorAll('img').forEach(x=>{const a=x.naturalWidth*x.naturalHeight;if(a>w&&x.src.startsWith('http')){w=a;b=x}});i=b?b.src:''}`
-    + `window.open('${base}?n='+encodeURIComponent((t||'').trim().slice(0,200))+'&img='+encodeURIComponent(i||'')+'&link='+encodeURIComponent(location.href),'_blank')})()`;
-  $("magico").href = "javascript:" + encodeURIComponent(codigo);
+  $("magico").href = "javascript:" + encodeURIComponent(`(${extraerProducto.toString()})(${JSON.stringify(base)})`);
   $("magico").addEventListener("click", (e) => {
     e.preventDefault();
     $("msgTraer").textContent = "👆 No lo toques aquí: arrástralo a tu barra de marcadores.";
   });
 }
 
+// ----- Formulario de producto (nuevo o editar) -----
+let fotos = [];
+let editandoId = null;
+
+function pintarGaleria() {
+  $("galeria").innerHTML = fotos.length ? fotos.map((u, i) => `
+    <div class="ft ${i === 0 ? "principal" : ""}">
+      <img src="${esc(u)}" referrerpolicy="no-referrer" alt="" onerror="this.style.opacity=.3">
+      <button type="button" class="p" data-principal="${i}" title="Foto principal">${i === 0 ? "⭐" : "☆"}</button>
+      <button type="button" class="q" data-quitar="${i}" title="Quitar">✕</button>
+    </div>`).join("") : `<span class="chico">Sin fotos todavía.</span>`;
+}
+$("galeria").addEventListener("click", (e) => {
+  const p = e.target.dataset.principal, q = e.target.dataset.quitar;
+  if (p !== undefined) { const [f] = fotos.splice(Number(p), 1); fotos.unshift(f); }
+  if (q !== undefined) fotos.splice(Number(q), 1);
+  pintarGaleria();
+});
+$("agregarFoto").onclick = () => {
+  const u = $("pImagen").value.trim();
+  if (!/^https?:\/\//i.test(u)) { $("msgTraer").textContent = "Pega el link de una imagen (empieza con https://)."; return; }
+  if (!fotos.includes(u)) fotos.push(u);
+  $("pImagen").value = "";
+  pintarGaleria();
+};
+
+function abrirFormulario(d = {}) {
+  editandoId = d.id || null;
+  $("tituloForm").textContent = editandoId ? "✏️ Editar producto" : "Nuevo producto";
+  $("guardar").textContent = editandoId ? "Guardar cambios" : "Guardar producto";
+  if (d.link !== undefined) $("link").value = d.link;
+  $("pNombre").value = d.nombre || "";
+  fotos = [...(d.fotos || [])];
+  pintarGaleria();
+  $("pOpciones").value = (d.opciones || []).join(", ");
+  $("pDesc").value = d.descripcion || "";
+  $("pCosto").value = d.costo ?? ""; $("pPrecio").value = d.precio ?? "";
+  $("cUsd").value = d.usd || ""; $("cLibras").value = 1;
+  $("cResultado").textContent = "Pon el precio en dólares y te calculo todo.";
+  if (d.usd) calcular(); else calcGanancia();
+  $("nuevo").classList.remove("oculto");
+  $("nuevo").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 // Si llegó desde el botón mágico, llenar el formulario solo
 function llenarDesdeMagico() {
   const q = new URLSearchParams(location.search);
   if (!q.get("link")) return;
-  $("link").value = q.get("link");
-  $("pNombre").value = limpiarTitulo(q.get("n")).slice(0, 120);
-  $("pImagen").value = q.get("img") || "";
-  $("vistaImg").src = q.get("img") || FOTO_VACIA;
-  $("pDesc").value = ""; $("pCosto").value = ""; $("pPrecio").value = ""; $("cUsd").value = ""; $("cLibras").value = 1; $("cResultado").textContent = "Pon el precio en dólares y te calculo todo.";
-  $("pGanancia").textContent = "—";
-  $("nuevo").classList.remove("oculto");
-  $("msgTraer").textContent = "✅ Datos traídos con el botón mágico. Revisa el nombre y pon tus precios.";
+  const json = (k) => { try { return JSON.parse(q.get(k) || "[]"); } catch { return []; } };
+  // compatibilidad con el botón viejo (?img=)
+  const lista = q.get("img") ? [q.get("img")] : json("fotos");
   document.querySelector('.tab[data-tab="productos"]').click();
+  abrirFormulario({
+    link: q.get("link"),
+    nombre: limpiarTitulo(q.get("n")).slice(0, 120),
+    fotos: lista,
+    opciones: json("colores"),
+    usd: q.get("usd") || ""
+  });
+  $("msgTraer").textContent = `✅ Traje ${lista.length} foto(s)` + (json("colores").length ? ` y ${json("colores").length} color(es)` : "") +
+    `. Quita las fotos que no sirvan, revisa el nombre y los precios.` + (q.get("img") ? " (Actualiza tu botón mágico para traer más fotos.)" : "");
   history.replaceState(null, "", location.pathname);
 }
-
-$("pImagen").addEventListener("input",() => { $("vistaImg").src = $("pImagen").value.trim() || FOTO_VACIA; });
-$("vistaImg").addEventListener("error", () => { if ($("vistaImg").src !== FOTO_VACIA) $("vistaImg").src = FOTO_VACIA; });
-$("vistaImg").referrerPolicy = "no-referrer";
 
 const calcGanancia = () => {
   const c = Number($("pCosto").value) || 0, p = Number($("pPrecio").value) || 0;
@@ -253,30 +345,35 @@ calcular();
 
 $("pCosto").addEventListener("input", calcGanancia);
 $("pPrecio").addEventListener("input", calcGanancia);
-$("cancelarNuevo").onclick = () => { $("nuevo").classList.add("oculto"); $("link").value = ""; $("msgTraer").textContent = ""; };
+$("cancelarNuevo").onclick = () => { $("nuevo").classList.add("oculto"); $("link").value = ""; $("msgTraer").textContent = ""; editandoId = null; };
 
 $("guardar").onclick = async () => {
   const nombre = $("pNombre").value.trim();
   const precio = Number($("pPrecio").value) || 0;
   if (!nombre || !precio) { $("msgTraer").textContent = "⚠️ Falta el nombre o el precio de venta."; return; }
+  if (!fotos.length && $("pImagen").value.trim()) $("agregarFoto").click();
   $("guardar").disabled = true;
   try {
-    const ref = doc(collection(db, "productos"));
+    const ref = editandoId ? doc(db, "productos", editandoId) : doc(collection(db, "productos"));
     const link = $("link").value.trim();
-    const b = writeBatch(db);
-    b.set(ref, {
+    const opciones = $("pOpciones").value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20);
+    const datos = {
       nombre, precio,
-      imagen: $("pImagen").value.trim(),
-      descripcion: $("pDesc").value.trim(),
-      activo: true,
-      creado: serverTimestamp()
-    });
+      imagen: fotos[0] || "",
+      imagenes: fotos.slice(0, 10),
+      opciones,
+      descripcion: $("pDesc").value.trim()
+    };
+    const b = writeBatch(db);
+    if (editandoId) b.update(ref, datos);
+    else b.set(ref, { ...datos, activo: true, creado: serverTimestamp() });
     b.set(doc(db, "productos_privado", ref.id), {
       link, costo: Number($("pCosto").value) || 0, origen: origenDe(link)
     });
     await b.commit();
     $("nuevo").classList.add("oculto"); $("link").value = "";
-    $("msgTraer").textContent = "✅ Producto guardado. Ya sale en tu tienda.";
+    $("msgTraer").textContent = editandoId ? "✅ Cambios guardados." : "✅ Producto guardado. Ya sale en tu tienda.";
+    editandoId = null;
     await cargarProductos();
   } catch (err) {
     console.error(err);
@@ -301,7 +398,7 @@ function textoEntrega(p) {
 }
 
 function mensajeWa(p) {
-  const items = (p.items || []).map((i) => `- ${i.cant} x ${i.nombre} (${dinero(i.precio * i.cant)})`).join("\n");
+  const items = (p.items || []).map((i) => `- ${i.cant} x ${i.nombre}${i.opcion ? " — " + i.opcion : ""} (${dinero(i.precio * i.cant)})`).join("\n");
   let entrega;
   if (p.entrega === "domicilio") entrega = `Te lo llevo a tu casa aquí en ${tienda.zonaEntrega}.`;
   else if (p.entrega === "envio") entrega = `Como estás en ${p.lugar}, fuera de ${tienda.zonaEntrega}, el envío se paga aparte. Te digo cuánto sale.`;
@@ -331,7 +428,7 @@ async function guardarSeguimiento(p) {
     mensajes: p.mensajes || [],
     estado: p.estado,
     rastreo: p.rastreo || "",
-    productos: (p.items || []).map((i) => `${i.cant} x ${i.nombre}`).join(", ").slice(0, 300),
+    productos: (p.items || []).map((i) => `${i.cant} x ${i.nombre}${i.opcion ? " (" + i.opcion + ")" : ""}`).join(", ").slice(0, 300),
     actualizado: serverTimestamp()
   });
 }
@@ -344,7 +441,7 @@ const PLANTILLAS = {
   "En camino": "Tu pedido ya viene en camino 🚚. Te avisamos cuando llegue.",
   "Ya llegó": `¡Tu pedido llegó! 🎉 Pronto coordinamos la entrega.`,
   "Pasar a buscar": `¡Tu pedido llegó! 🎉 Ya puedes pasar a buscarlo en ${tienda.zonaEntrega}.`,
-  "Entregado": "¡Gracias por tu compra! 💚 Esperamos que lo disfrutes.",
+  "Entregado": "¡Gracias por tu compra! 💚 Esperamos que lo disfrutes. Si puedes, déjanos una reseña ⭐ aquí en Mi cuenta.",
   "Precio cambió": "Hola 👋, el precio del producto cambió en la tienda. Te explicamos aquí antes de seguir con tu pedido."
 };
 const ESTADO_DE_PLANTILLA = {
@@ -401,7 +498,7 @@ function pintarPedidos() {
       <ul>
         ${(p.items || []).map((i) => {
           const pr = privado[i.id];
-          return `<li>${i.cant} x ${esc(i.nombre)} — ${dinero(i.precio * i.cant)}
+          return `<li>${i.cant} x ${esc(i.nombre)}${i.opcion ? ` (🎨 ${esc(i.opcion)})` : ""} — ${dinero(i.precio * i.cant)}
             ${pr?.link ? ` · <a href="${esc(pr.link)}" target="_blank" rel="noopener">Comprar en ${esc(pr.origen)}</a>` : ""}</li>`;
         }).join("")}
       </ul>
@@ -567,12 +664,13 @@ $("reportes").addEventListener("click", async (e) => {
 let chats = [], chatActivo = null, quitarMsgs = null;
 const Hr = tienda.horario || { abre: 8, cierra: 17 };
 const h12 = (h) => `${h % 12 || 12}${h < 12 ? " am" : " pm"}`;
-$("horarioAdmin").textContent = `🕗 Horario de atención: ${h12(Hr.abre)} a ${h12(Hr.cierra)} (se cambia en config.js). Fuera de horario responde el asistente.`;
+$("horarioAdmin").textContent = `🤖 El asistente atiende primero. Aquí solo llegan las conversaciones que NO pudo resolver, en tu horario: ${h12(Hr.abre)} a ${h12(Hr.cierra)}, lunes a viernes. Fuera de horario, el asistente pide el número y te llega a "Reportes".`;
+$("verCerrados").onchange = () => pintarChats();
 
 function escucharChats() {
   onSnapshot(query(collection(db, "chats"), orderBy("actualizado", "desc")), (snap) => {
     chats = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
-    const sinLeer = chats.filter((c) => c.noLeidoAdmin).length;
+    const sinLeer = chats.filter((c) => c.escalado && c.noLeidoAdmin).length;
     $("numChats").textContent = sinLeer ? `(${sinLeer})` : "";
     document.title = (sinLeer ? `(${sinLeer}) ` : "") + "Administrador";
     pintarChats();
@@ -580,13 +678,14 @@ function escucharChats() {
 }
 
 function pintarChats() {
-  $("chatsLista").innerHTML = chats.length ? chats.map((c) => {
+  const lista = chats.filter((c) => c.escalado || $("verCerrados").checked || c.id === chatActivo);
+  $("chatsLista").innerHTML = lista.length ? lista.map((c) => {
     const f = c.actualizado?.toDate ? c.actualizado.toDate().toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" }) : "";
     return `<button class="chat-item ${c.id === chatActivo ? "activo" : ""}" data-chat="${esc(c.id)}">
       <b>${esc(c.nombre || "Visitante")}</b> ${c.noLeidoAdmin ? `<span class="nuevo-msg">nuevo</span>` : ""}
-      ${c.registrado ? "" : `<span class="chico"> · sin cuenta</span>`}
+      ${c.registrado ? "" : `<span class="chico"> · sin cuenta</span>`}${c.escalado ? "" : `<span class="chico"> · terminada</span>`}
       <div class="ult">${esc(c.ultimo || "")}</div><div class="chico">${esc(f)}</div></button>`;
-  }).join("") : `<p class="chico">Todavía nadie ha escrito. 🙂</p>`;
+  }).join("") : `<p class="chico">No hay conversaciones esperando por ti. 🙂 El asistente está resolviendo todo.</p>`;
 }
 
 $("chatsLista").addEventListener("click", (e) => {
@@ -604,7 +703,10 @@ async function abrirChat(id) {
   $("chatConv").innerHTML = `
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
       <div><b>${esc(c.nombre || "Visitante")}</b> ${tel ? `<span class="chico">· ${esc(tel)}</span>` : ""}</div>
-      <button class="btn-rojo" id="borrarChat">Borrar chat</button>
+      <div class="fila" style="flex:0 0 auto">
+        ${c.escalado ? `<button class="btn-sec" id="terminarChat">✅ Terminar conversación</button>` : ""}
+        <button class="btn-rojo" id="borrarChat">Borrar chat</button>
+      </div>
     </div>
     <div class="hilo" id="hiloChat"></div>
     <form id="formChat" class="fila" style="margin-top:8px">
@@ -635,6 +737,13 @@ async function abrirChat(id) {
       await updateDoc(doc(db, "chats", id), { ultimo: "Tú: " + texto.slice(0, 110), actualizado: serverTimestamp(), noLeidoCliente: true, noLeidoAdmin: false });
     } catch (err) { console.error(err); alert("No se pudo enviar."); $("textoChat").value = texto; }
   });
+  if ($("terminarChat")) $("terminarChat").onclick = async () => {
+    await addDoc(collection(db, "chats", id, "mensajes"), { de: "tienda", texto: "¡Gracias por escribirnos! 💚 Si necesitas algo más, aquí estamos.", fecha: serverTimestamp() });
+    await updateDoc(doc(db, "chats", id), { escalado: false, noLeidoAdmin: false, noLeidoCliente: true, actualizado: serverTimestamp() });
+    chatActivo = null;
+    $("chatConv").innerHTML = `<p class="chico">✅ Conversación terminada. Si el cliente vuelve a necesitar ayuda, te llega otra vez aquí.</p>`;
+    pintarChats();
+  };
   $("borrarChat").onclick = async () => {
     if (!confirm("¿Borrar este chat completo?")) return;
     const msgs = await getDocs(collection(db, "chats", id, "mensajes"));
@@ -647,3 +756,45 @@ async function abrirChat(id) {
     $("chatConv").innerHTML = `<p class="chico">Chat borrado.</p>`;
   };
 }
+
+// =====================================================
+//  RESEÑAS
+// =====================================================
+let resenasAdm = [];
+async function cargarResenasAdmin() {
+  const snap = await getDocs(collection(db, "resenas"));
+  resenasAdm = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.fecha?.seconds || 0) - (a.fecha?.seconds || 0));
+  pintarResenasAdmin();
+}
+function pintarResenasAdmin() {
+  const vis = resenasAdm.filter((r) => r.visible);
+  const prom = vis.length ? (vis.reduce((s, r) => s + r.estrellas, 0) / vis.length).toFixed(1) : "—";
+  $("resumenResenas").innerHTML = `<div>Reseñas<b>${resenasAdm.length}</b></div><div>Promedio<b>⭐ ${prom}</b></div><div>Ocultas<b>${resenasAdm.length - vis.length}</b></div>`;
+  $("listaResenas").innerHTML = resenasAdm.length ? resenasAdm.map((r) => `
+    <div class="caja ${r.visible ? "" : "apagado"}">
+      <div class="cab" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <div><b>${esc(r.nombre)}</b> · <span class="chico">${esc(r.producto)}</span><br>
+          <span style="color:#f4b400">${"★".repeat(r.estrellas)}${"☆".repeat(5 - r.estrellas)}</span>
+          <span class="chico">${r.fecha?.toDate ? esc(r.fecha.toDate().toLocaleDateString("es-DO", { dateStyle: "medium" })) : ""}</span></div>
+        <div class="fila" style="flex:0 0 auto">
+          <button class="btn-sec" data-vis="${esc(r.id)}">${r.visible ? "Ocultar" : "Mostrar"}</button>
+          <button class="btn-rojo" data-borrarres="${esc(r.id)}">Borrar</button>
+        </div>
+      </div>
+      ${r.texto ? `<p style="margin:6px 0 0">"${esc(r.texto)}"</p>` : ""}
+    </div>`).join("") : `<p class="chico">Todavía no hay reseñas. Llegan cuando marcas un pedido como "Entregado" y el cliente califica.</p>`;
+}
+$("listaResenas").addEventListener("click", async (e) => {
+  const v = e.target.dataset.vis, b = e.target.dataset.borrarres;
+  if (v) {
+    const r = resenasAdm.find((x) => x.id === v);
+    r.visible = !r.visible;
+    await updateDoc(doc(db, "resenas", v), { visible: r.visible });
+    pintarResenasAdmin();
+  }
+  if (b && confirm("¿Borrar esta reseña?")) {
+    await deleteDoc(doc(db, "resenas", b));
+    resenasAdm = resenasAdm.filter((x) => x.id !== b);
+    pintarResenasAdmin();
+  }
+});

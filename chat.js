@@ -49,7 +49,7 @@ const RESPUESTAS = [
     texto: () => `Mira tus pedidos y su estado en [Mi cuenta]. 📦\nSi pediste sin cuenta, usa el link de seguimiento que te salió al pedir.` },
 
   { id: "cancelar", claves: ["cancelar", "cancelo", "ya no lo quiero", "anular", "arrepenti"],
-    texto: () => `Puedes cancelar tu pedido en [Mi cuenta] mientras diga **"Recibido"**.\nSi ya lo pagaste o ya lo compramos, cuéntanos aquí y lo vemos.`, avisar: true },
+    texto: () => `Puedes cancelar tu pedido en [Mi cuenta] mientras diga **"Recibido"**.\nSi ya lo pagaste o ya lo compramos, dime **"hablar con una persona"**.` },
 
   { id: "devolucion", claves: ["devolver", "devolucion", "garantia", "danado", "roto", "malo", "no funciona", "defecto", "reembolso", "cambio", "problema", "error", "falla", "queja", "reportar"],
     texto: () => `Lamento eso 😔. Cuéntame qué pasó y con cuál pedido, y lo resolvemos.`, avisar: true, pedirDatos: "problema" },
@@ -157,62 +157,94 @@ const formato = (t) => esc(t)
   .replace(/\[Mi cuenta\]/g, `<a href="mi-cuenta.html">Mi cuenta</a>`);
 
 function pintarEstado() {
-  $("chatEstado").textContent = enHorario()
-    ? "🟢 En línea · te responde una persona"
-    : `🌙 Fuera de horario (${textoHorario}) · asistente automático`;
+  $("chatEstado").textContent = escalado && enHorario()
+    ? "🙋 Te está atendiendo una persona"
+    : enHorario()
+      ? "🤖 Asistente · si no puedo ayudarte, te paso con una persona"
+      : `🌙 Fuera de horario (${textoHorario}) · asistente automático`;
 }
 
-// ---------- Conexión con el chat en vivo ----------
-let uid = null, chatRef = null, nombreCliente = "", registrado = false, mensajes = [], quitar = null;
+// ---------- Conversación ----------
+// Mientras el asistente resuelve, la conversación vive solo en el navegador del cliente.
+// Si NO puede resolver (en horario), se "escala": se guarda y te llega a la pestaña Chats.
+let uid = null, chatRef = null, nombreCliente = "", registrado = false;
+let escalado = false, historial = [], mensajes = [], quitar = null, quitarDoc = null;
 
 async function miNombre(u) {
   if (u.isAnonymous) return "";
   try { const d = await getDoc(doc(db, "clientes", u.uid)); return d.exists() ? (d.data().nombre || "") : ""; } catch { return ""; }
 }
 
-async function conectar() {
-  if (!configurado || chatRef) return;
-  if (!auth.currentUser) await signInAnonymously(auth);
-  for (let i = 0; i < 100 && !chatRef; i++) await esperar(50);   // esperar a que se prepare el chat
-}
-
-if (configurado) onAuthStateChanged(auth, async (u) => {
-  if (quitar) { quitar(); quitar = null; }
-  chatRef = null; mensajes = [];
-  if (!u) return;
-  uid = u.uid; registrado = !u.isAnonymous;
-  nombreCliente = await miNombre(u);
-  chatRef = doc(db, "chats", uid);
+function suscribir() {
+  if (quitar || !chatRef) return;
   quitar = onSnapshot(query(collection(chatRef, "mensajes"), orderBy("fecha")), (snap) => {
     mensajes = snap.docs.map((d) => d.data({ serverTimestamps: "estimate" }));
     pintarMensajes();
   }, () => {});
-  onSnapshot(chatRef, (d) => {
-    const nuevo = d.exists() && d.data().noLeidoCliente;
+}
+
+if (configurado) onAuthStateChanged(auth, async (u) => {
+  if (quitar) { quitar(); quitar = null; }
+  if (quitarDoc) { quitarDoc(); quitarDoc = null; }
+  chatRef = null; mensajes = []; escalado = false;
+  if (!u) { pintarEstado(); return; }
+  uid = u.uid; registrado = !u.isAnonymous;
+  nombreCliente = await miNombre(u);
+  chatRef = doc(db, "chats", uid);
+  quitarDoc = onSnapshot(chatRef, (d) => {
+    existeDoc = d.exists();
+    const datos = existeDoc ? d.data() : {};
+    const antes = escalado;
+    escalado = !!datos.escalado;
+    if (escalado) suscribir();
+    if (antes && !escalado) {   // tú cerraste la conversación
+      if (quitar) { quitar(); quitar = null; }
+      historial = [{ de: "bot", texto: "✅ Conversación terminada. Si necesitas algo más, escríbeme aquí. 🙂", fecha: new Date() }];
+      pintarMensajes();
+    }
+    const nuevo = !!datos.noLeidoCliente;
     $("chatPunto").classList.toggle("oculto", !nuevo || !$("chatCaja").classList.contains("oculto"));
     if (nuevo && !$("chatCaja").classList.contains("oculto")) marcarLeido();
+    pintarEstado();
   }, () => {});
 });
 
-function marcarLeido() { if (chatRef) setDoc(chatRef, { noLeidoCliente: false }, { merge: true }).catch(() => {}); }
+let existeDoc = false;
+function marcarLeido() { if (chatRef && existeDoc) setDoc(chatRef, { noLeidoCliente: false }, { merge: true }).catch(() => {}); }
 
-async function guardar(de, texto, avisar = false) {
-  await conectar();
-  if (!chatRef) return;
+// Guarda un mensaje: en el navegador, o en la base de datos si ya está escalado
+async function decir(de, texto) {
+  if (!escalado) { historial.push({ de, texto, fecha: new Date() }); pintarMensajes(); return; }
   await addDoc(collection(chatRef, "mensajes"), { de, texto: texto.slice(0, 1000), fecha: serverTimestamp() });
-  const datos = { nombre: nombreCliente || "Visitante", registrado, actualizado: serverTimestamp(), ultimo: texto.slice(0, 120) };
-  if (avisar) datos.noLeidoAdmin = true;
-  await setDoc(chatRef, datos, { merge: true });
+  await setDoc(chatRef, { nombre: nombreCliente || "Visitante", registrado, actualizado: serverTimestamp(), ultimo: texto.slice(0, 120),
+    ...(de === "cliente" ? { noLeidoAdmin: true } : {}) }, { merge: true });
+}
+
+// Pasar la conversación a una persona (tú)
+async function escalar() {
+  if (escalado || !configurado) return;
+  if (!auth.currentUser) await signInAnonymously(auth);
+  for (let i = 0; i < 100 && !chatRef; i++) await esperar(50);
+  if (!chatRef) throw new Error("sin conexión");
+  // copiar lo que se habló con el asistente para que tengas el contexto
+  for (const m of historial) await addDoc(collection(chatRef, "mensajes"), { de: m.de, texto: m.texto.slice(0, 1000), fecha: serverTimestamp() });
+  await setDoc(chatRef, { nombre: nombreCliente || "Visitante", registrado, escalado: true, noLeidoAdmin: true, noLeidoCliente: false,
+    actualizado: serverTimestamp(), ultimo: (historial.filter((m) => m.de === "cliente").pop() || { texto: "" }).texto.slice(0, 120) }, { merge: true });
+  escalado = true; historial = [];
+  suscribir();
+  pintarEstado();
 }
 
 const bienvenida = () => `¡Hola${nombreCliente ? " " + nombreCliente.split(" ")[0] : ""}! 👋 Soy el asistente de **${T.nombre}**.\n` +
-  (enHorario() ? `Pregúntame lo que quieras. Si hace falta, te atiende una persona aquí mismo. 🙂` : `Ahora estamos fuera de horario (${textoHorario}), pero yo te ayudo. 🤖`);
+  (enHorario() ? `Pregúntame lo que quieras. Si no puedo resolverlo, te paso con una persona. 🙂` : `Ahora estamos fuera de horario (${textoHorario}), pero yo te ayudo. 🤖`);
 
 function pintarMensajes() {
   const caja = $("chatMsgs");
   const formularios = [...caja.querySelectorAll(".chat-datos")].map((f) => f.closest(".chat-m"));
-  caja.innerHTML = `<div class="chat-m chat-bot">${formato(bienvenida())}</div>` + mensajes.map((m) => {
-    const hora = m.fecha?.toDate ? m.fecha.toDate().toLocaleTimeString("es-DO", { hour: "numeric", minute: "2-digit" }) : "";
+  const lista = escalado ? mensajes : historial;
+  caja.innerHTML = `<div class="chat-m chat-bot">${formato(bienvenida())}</div>` + lista.map((m) => {
+    const f = m.fecha?.toDate ? m.fecha.toDate() : m.fecha instanceof Date ? m.fecha : null;
+    const hora = f ? f.toLocaleTimeString("es-DO", { hour: "numeric", minute: "2-digit" }) : "";
     const quien = m.de === "tienda" ? `<small>🙋 ${esc(T.nombre)} · ${hora}</small>` : m.de === "bot" ? `<small>🤖 Asistente · ${hora}</small>` : `<small>${hora}</small>`;
     return `<div class="chat-m chat-${m.de === "cliente" ? "cliente" : m.de === "tienda" ? "tienda" : "bot"}">${formato(m.texto)}${quien}</div>`;
   }).join("");
@@ -224,29 +256,31 @@ function pintarMensajes() {
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 async function responder(pregunta, consulta = pregunta) {
-  const r = entender(consulta);
-  const sinRespuesta = !r;
-  try { await guardar("cliente", pregunta, sinRespuesta || r?.avisar); }
+  try { await decir("cliente", pregunta); }
   catch (e) { console.error(e); local(`No se pudo enviar 😕. Revisa tu internet.`); return; }
+  if (escalado && enHorario()) return;          // ya hablas con una persona: el asistente no interrumpe
+
+  const r = entender(consulta);
   await esperar(400);
 
   if (!r || ["encargo", "precio"].includes(r.id)) {
     const encontrados = await buscarProductos(consulta);
     if (encontrados.length) {
-      await guardar("bot", `Encontré esto en la tienda 👇\n` + encontrados.map((p) => `• ${p.nombre} — **${dinero(p.precio)}**`).join("\n") + `\nBúscalo arriba para agregarlo al carrito 🛒`);
+      await decir("bot", `Encontré esto en la tienda 👇\n` + encontrados.map((p) => `• ${p.nombre} — **${dinero(p.precio)}**`).join("\n") + `\nBúscalo arriba para agregarlo al carrito 🛒`);
       return;
     }
   }
-  if (r) {
-    await guardar("bot", r.texto());
-    if (r.pedirDatos && !enHorario()) pedirDatos(r.pedirDatos, pregunta);
-    return;
-  }
+  const necesitaPersona = !r || r.avisar;
+  if (r) await decir("bot", r.texto());
+
+  if (!necesitaPersona) return;                 // el asistente lo resolvió ✅
   if (enHorario()) {
-    await guardar("bot", `Esa no me la sé 😅, pero ya le avisé a una persona. Te responde aquí mismo en un momento. 🙂`);
-  } else {
-    await guardar("bot", `Esa no me la sé todavía 😅. Ahora estamos fuera de horario (${textoHorario}).\nDéjame tu **nombre** y tu **número** y te contactamos.`);
-    pedirDatos("pregunta", pregunta);
+    if (!r) await decir("bot", `Esa no me la sé 😅.`);
+    if (!r || r.id !== "humano") await decir("bot", `Te paso con una persona 🙋. Espera un momento aquí, te responde en este mismo chat.`);
+    try { await escalar(); } catch (e) { console.error(e); local("No se pudo conectar 😕. Intenta otra vez."); }
+  } else if (!r || r.pedirDatos) {
+    if (!r) await decir("bot", `Esa no me la sé todavía 😅. Ahora estamos fuera de horario (${textoHorario}).\nDéjame tu **nombre** y tu **número** y te contactamos.`);
+    pedirDatos(r ? r.pedirDatos : "pregunta", pregunta);
   }
 }
 

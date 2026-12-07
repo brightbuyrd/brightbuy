@@ -42,7 +42,8 @@ service cloud.firestore {
       allow read: if dueno(uid) || esAdmin();
       allow update, delete: if esAdmin();
       allow create, update: if dueno(uid)
-        && request.resource.data.keys().hasOnly(['nombre','registrado','actualizado','ultimo','noLeidoAdmin','noLeidoCliente'])
+        && request.resource.data.keys().hasOnly(['nombre','registrado','actualizado','ultimo','noLeidoAdmin','noLeidoCliente','escalado'])
+        && (!('escalado' in request.resource.data) || request.resource.data.escalado == true || request.resource.data.escalado == resource.data.get('escalado', false))
         && (!('nombre' in request.resource.data) || (request.resource.data.nombre is string && request.resource.data.nombre.size() <= 80))
         && (!('ultimo' in request.resource.data) || (request.resource.data.ultimo is string && request.resource.data.ultimo.size() <= 200));
 
@@ -56,6 +57,28 @@ service cloud.firestore {
           && ((esAdmin() && request.resource.data.de == 'tienda')
               || (dueno(uid) && request.resource.data.de in ['cliente','bot']));
       }
+    }
+
+    // Reseñas: solo quien compró y recibió el producto puede opinar (una vez por producto)
+    match /resenas/{id} {
+      allow read: if resource.data.visible == true || esAdmin()
+        || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow update, delete: if esAdmin();
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid','pedidoId','idx','productoId','producto','nombre','estrellas','texto','visible','fecha'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.idx is int
+        && id == request.resource.data.pedidoId + '_' + string(request.resource.data.idx)
+        && get(/databases/$(database)/documents/pedidos/$(request.resource.data.pedidoId)).data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/pedidos/$(request.resource.data.pedidoId)).data.estado == 'entregado'
+        && get(/databases/$(database)/documents/pedidos/$(request.resource.data.pedidoId)).data.items[request.resource.data.idx].id == request.resource.data.productoId
+        && request.resource.data.estrellas is int
+        && request.resource.data.estrellas >= 1 && request.resource.data.estrellas <= 5
+        && request.resource.data.texto is string && request.resource.data.texto.size() <= 500
+        && request.resource.data.nombre is string && request.resource.data.nombre.size() > 0 && request.resource.data.nombre.size() <= 40
+        && request.resource.data.producto is string && request.resource.data.producto.size() <= 120
+        && request.resource.data.visible == true
+        && request.resource.data.fecha == request.time;
     }
 
     // Reportes del chat: cualquiera deja su número, solo tú los ves

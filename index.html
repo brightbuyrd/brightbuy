@@ -23,7 +23,21 @@
 <main>
   <input id="buscar" class="buscar" type="search" placeholder="🔎 Buscar producto...">
   <div id="grid" class="grid"><p class="vacio">Cargando productos...</p></div>
+
+  <section id="seccionResenas" class="oculto" style="margin-top:28px">
+    <h2>⭐ Lo que dicen nuestros clientes</h2>
+    <p class="chico" style="margin-top:-6px">Solo pueden opinar clientes que compraron y recibieron su pedido.</p>
+    <div id="resenasTienda" class="resenas-tienda"></div>
+  </section>
 </main>
+
+<!-- Página del producto -->
+<div id="ficha" class="panel oculto">
+  <div class="panel-caja" style="width:min(520px,100%)">
+    <div class="panel-top"><span></span><button class="x" id="cerrarFicha" aria-label="Cerrar">✕</button></div>
+    <div id="fichaCont"></div>
+  </div>
+</div>
 
 <!-- Carrito -->
 <div id="panel" class="panel oculto">
