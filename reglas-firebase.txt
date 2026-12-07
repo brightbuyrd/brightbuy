@@ -16,6 +16,12 @@ service cloud.firestore {
       allow write: if esAdmin();
     }
 
+    // Ajustes de la tienda (mínimos y envíos): todos los leen, solo tú los cambias
+    match /ajustes/{id} {
+      allow read: if true;
+      allow write: if esAdmin();
+    }
+
     // Fotos que subes tú (productos propios): todos las ven, solo tú las subes
     match /fotos/{id} {
       allow read: if true;
@@ -133,7 +139,8 @@ service cloud.firestore {
 
       // cualquiera puede crear un pedido (con o sin cuenta)
       allow create: if
-        request.resource.data.keys().hasOnly(['cliente','telefono','zona','lugar','entrega','nota','items','total','estado','fecha','uid','direccion'])
+        request.resource.data.keys().hasOnly(['cliente','telefono','zona','lugar','entrega','nota','items','total','estado','fecha','uid','direccion','envios'])
+        && (!('envios' in request.resource.data) || (request.resource.data.envios is list && request.resource.data.envios.size() <= 10))
         && (!('direccion' in request.resource.data) || (request.resource.data.direccion is map && request.resource.data.direccion.size() <= 12))
         && (!('uid' in request.resource.data) || dueno(request.resource.data.uid))
         && request.resource.data.estado == 'nuevo'

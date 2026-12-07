@@ -105,6 +105,19 @@
       </p>
     </div>
 
+    <details class="caja">
+      <summary style="cursor:pointer"><b style="font-size:1.1rem">🚚 Mínimos de compra y envío por tienda</b></summary>
+      <p class="chico">Pon los montos en pesos. Déjalo vacío si esa tienda no tiene regla.<br>
+        <b>Mínimo</b>: el cliente no puede pedir si no llega. <b>Costo de envío</b>: se le suma si no llega a <b>"Envío gratis desde"</b> (vacío = siempre se cobra).</p>
+      <div style="overflow-x:auto">
+        <table id="tablaReglas" style="width:100%;border-collapse:collapse;font-size:.9rem">
+          <thead><tr style="text-align:left"><th>Tienda</th><th>Mínimo de compra</th><th>Envío gratis desde</th><th>Costo de envío</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <button class="btn" id="guardarReglas" style="margin-top:8px">Guardar reglas</button> <span id="msgReglas" class="chico"></span>
+    </details>
+
     <div class="caja" style="background:#eef6ff;border-color:#cfdcf7">
       <h2>📷 Producto propio (lo tengo en mis manos)</h2>
       <p class="chico" style="margin-top:0">Para cosas que ya tienes: le tomas fotos, pones la cantidad y el precio. En la tienda sale con <b>"⚡ Entrega inmediata"</b>.</p>

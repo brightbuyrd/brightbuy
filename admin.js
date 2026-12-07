@@ -86,6 +86,14 @@ async function cargarProductos() {
     .sort((x, y) => (y.creado?.seconds || 0) - (x.creado?.seconds || 0));
   privado = {};
   b.docs.forEach((d) => privado[d.id] = d.data());
+  // los productos viejos no tenían la tienda visible: se la ponemos (para mínimos y envíos)
+  const sinOrigen = productos.filter((p) => !p.origen && privado[p.id]?.origen);
+  if (sinOrigen.length) {
+    const lote = writeBatch(db);
+    sinOrigen.forEach((p) => { p.origen = privado[p.id].origen; lote.update(doc(db, "productos", p.id), { origen: p.origen }); });
+    lote.commit().catch(console.warn);
+  }
+  cargarReglas();
   pintarProductos();
 }
 
@@ -481,6 +489,7 @@ $("guardar").onclick = async () => {
       opciones,
       descripcion: $("pDesc").value.trim(),
       tipo: esProductoPropio ? "propio" : "encargo",
+      origen: esProductoPropio ? "Propio" : origenDe(link),
       ...(esProductoPropio ? { stock: Math.max(0, Math.floor(Number($("pStock").value) || 0)) } : {})
     };
     const b = writeBatch(db);
@@ -650,6 +659,7 @@ function pintarPedidos() {
         }).join("")}
       </ul>
       ${p.nota ? `<p class="chico">📝 ${esc(p.nota)}</p>` : ""}
+      ${(p.envios || []).map((e) => `<div class="chico">🚚 Envío ${esc(e.tienda)}: ${dinero(e.monto)}</div>`).join("")}
       <p><b>Total: ${dinero(p.total)}</b> <span class="chico">· te cuesta ${dinero(costo)} ·</span>
         <span class="ganancia">ganas ${dinero(p.total - costo)}</span></p>
       ${hiloHtml(p, "tienda")}
@@ -979,3 +989,27 @@ $("listaResenas").addEventListener("click", async (e) => {
     pintarResenasAdmin();
   }
 });
+
+// =====================================================
+//  MÍNIMOS DE COMPRA Y ENVÍO POR TIENDA
+// =====================================================
+const TIENDAS = ["Amazon", "Shein", "Temu", "Aliexpress", "Walmart", "Ebay"];
+async function cargarReglas() {
+  let r = {};
+  try { const d = await getDoc(doc(db, "ajustes", "envios")); r = d.exists() ? (d.data().tiendas || {}) : {}; } catch (e) { console.warn(e); }
+  const nombres = [...new Set([...TIENDAS, ...Object.keys(r), ...productos.map((p) => p.origen).filter((o) => o && o !== "Propio")])];
+  const celda = (t, k) => `<td style="padding:4px"><input type="number" min="0" step="1" data-t="${esc(t)}" data-k="${k}" value="${r[t]?.[k] || ""}" placeholder="—" style="margin:0;min-width:110px"></td>`;
+  document.querySelector("#tablaReglas tbody").innerHTML = nombres.map((t) =>
+    `<tr><td style="padding:4px;font-weight:700">${esc(t)}</td>${celda(t, "minimo")}${celda(t, "gratisDesde")}${celda(t, "envio")}</tr>`).join("");
+}
+$("guardarReglas").onclick = async () => {
+  const tiendas = {};
+  document.querySelectorAll("#tablaReglas input").forEach((i) => {
+    const v = Math.max(0, Math.round(Number(i.value) || 0));
+    if (v) (tiendas[i.dataset.t] = tiendas[i.dataset.t] || {})[i.dataset.k] = v;
+  });
+  try {
+    await setDoc(doc(db, "ajustes", "envios"), { tiendas });
+    $("msgReglas").textContent = "✅ Guardado. Ya se aplica en la tienda.";
+  } catch (e) { console.error(e); $("msgReglas").textContent = "❌ No se pudo guardar. ¿Pegaste las reglas nuevas en Firebase?"; }
+};

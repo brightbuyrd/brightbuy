@@ -24,6 +24,7 @@ try { carrito = JSON.parse(localStorage.getItem("carrito") || "[]"); } catch { c
 const guardar = () => { try { localStorage.setItem("carrito", JSON.stringify(carrito)); } catch {} };
 
 let productos = [];
+let reglasEnvio = {};   // { Shein: {minimo, gratisDesde, envio}, ... } — se cambian en el admin
 
 // ---------- Cuenta del cliente ----------
 let usuario = null;
@@ -83,6 +84,7 @@ async function cargar() {
     return;
   }
   try {
+    try { const a = await getDoc(doc(db, "ajustes", "envios")); reglasEnvio = a.exists() ? (a.data().tiendas || {}) : {}; } catch { reglasEnvio = {}; }
     const snap = await getDocs(query(collection(db, "productos"), where("activo", "==", true)));
     productos = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.creado?.seconds || 0) - (a.creado?.seconds || 0));
@@ -134,7 +136,7 @@ function pintar() {
     <div class="card ${agotado(p) ? "apagado" : ""}">
       <img src="${esc(src(p.imagen))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'" data-ver="${esc(p.id)}">
       <div class="info">
-        ${p.tipo === "propio" ? `<span class="inmediata">⚡ Entrega inmediata</span>` : ""}
+        ${p.tipo === "propio" ? `<span class="inmediata">⚡ Entrega inmediata</span>` : deTienda(p) ? `<span class="tienda-tag">De ${esc(deTienda(p).toUpperCase())}</span>` : ""}
         <h3 data-ver="${esc(p.id)}">${esc(p.nombre)}</h3>
         ${estrellasHtml(p.id)}
         ${(p.opciones || []).length ? `<span class="chico">🎨 ${p.opciones.length} colores</span>` : ""}
@@ -145,6 +147,14 @@ function pintar() {
         <button class="btn-sec" data-add="${esc(p.id)}">Agregar al carrito 🛒</button>`}
       </div>
     </div>`).join("");
+}
+// De qué tienda viene (SHEIN, AMAZON...) y su regla de mínimo / envío
+const deTienda = (p) => p.origen && !["Propio", "Otra"].includes(p.origen) ? p.origen : "";
+function reglaTexto(t) {
+  const r = reglasEnvio[t] || {}, partes = [];
+  if (Number(r.minimo)) partes.push(`Pedido mínimo de ${t.toUpperCase()}: ${dinero(r.minimo)}`);
+  if (Number(r.envio)) partes.push(Number(r.gratisDesde) ? `Envío ${dinero(r.envio)} · gratis desde ${dinero(r.gratisDesde)}` : `Envío: ${dinero(r.envio)}`);
+  return partes.join(" · ");
 }
 const agotado = (p) => p.tipo === "propio" && !(Number(p.stock) > 0);
 
@@ -163,12 +173,14 @@ async function abrirFicha(id) {
       ${fotos.length > 1 ? `<div class="ficha-miniaturas">${fotos.map((f, i) =>
         `<img src="${esc(src(f))}" data-foto="${i}" class="${i === 0 ? "activa" : ""}" referrerpolicy="no-referrer" alt="" onerror="this.remove()">`).join("")}</div>` : ""}
     </div>
+    ${deTienda(p) ? `<span class="tienda-tag" style="margin-top:10px;display:inline-block">De ${esc(deTienda(p).toUpperCase())}</span>` : ""}
     <h2 style="margin:10px 0 4px;font-size:1.15rem">${esc(p.nombre)}</h2>
     ${estrellasHtml(id)}
     <div class="precio" style="font-size:1.4rem;margin:6px 0">${dinero(p.precio)}</div>
     ${p.descripcion ? `<p class="chico" style="font-size:.9rem;color:var(--texto)">${esc(p.descripcion)}</p>` : ""}
     ${(p.opciones || []).length ? `<p class="label">Escoge el color:</p>
       <div class="opciones" id="fichaOpciones">${p.opciones.map((o) => `<button type="button" data-op="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
+    ${deTienda(p) && reglaTexto(deTienda(p)) ? `<p class="chico" style="background:#fff6d9;border-radius:10px;padding:8px 10px">🛒 ${esc(reglaTexto(deTienda(p)))}<br>Puedes combinar varios productos de ${esc(deTienda(p).toUpperCase())} para llegar.</p>` : ""}
     <p id="fichaError" class="error"></p>
     ${agotado(p) ? `<button class="btn-sec" style="width:100%;padding:13px" disabled>Agotado por ahora</button>` : `
     <button class="btn" style="width:100%;padding:13px;margin-bottom:8px" data-ficha="ya">⚡ Comprar ahora</button>
@@ -227,13 +239,43 @@ function agregar(id, opcion = "", comprarYa = false) {
   }
 }
 
+// ---------- Mínimos de compra y envío por tienda ----------
+// Agrupa el carrito por tienda (Amazon, Shein...) y aplica las reglas que pusiste en el admin.
+function cuentas() {
+  const grupos = {};
+  for (const i of carrito) {
+    const t = productos.find((p) => p.id === i.id)?.origen || "Otra";
+    (grupos[t] = grupos[t] || { tienda: t, subtotal: 0 }).subtotal += i.precio * i.cant;
+  }
+  const subtotal = carrito.reduce((s, i) => s + i.precio * i.cant, 0);
+  const envios = [], avisos = [], faltas = [];
+  for (const g of Object.values(grupos)) {
+    const r = reglasEnvio[g.tienda] || {};
+    const minimo = Number(r.minimo) || 0, gratis = Number(r.gratisDesde) || 0, envio = Number(r.envio) || 0;
+    if (minimo && g.subtotal < minimo)
+      faltas.push(`🛒 ${g.tienda.toUpperCase()}: llevas ${dinero(g.subtotal)} y el mínimo es ${dinero(minimo)}. Te faltan ${dinero(minimo - g.subtotal)}.`);
+    else if (minimo) avisos.push(`✅ ${g.tienda.toUpperCase()}: mínimo de ${dinero(minimo)} cumplido`);
+    if (envio && (!gratis || g.subtotal < gratis)) {
+      envios.push({ tienda: g.tienda, monto: envio });
+      avisos.push(`🚚 Envío de ${g.tienda.toUpperCase()}: ${dinero(envio)}` + (gratis ? ` (gratis si llegas a ${dinero(gratis)}, te faltan ${dinero(gratis - g.subtotal)})` : ""));
+    } else if (gratis && envio) avisos.push(`🎉 Envío de ${g.tienda.toUpperCase()} gratis`);
+  }
+  const total = subtotal + envios.reduce((s, e) => s + e.monto, 0);
+  return { subtotal, envios, total, avisos, faltas };
+}
+
 function pintarCarrito() {
   $("cuenta").textContent = carrito.reduce((s, i) => s + i.cant, 0);
-  $("total").textContent = dinero(carrito.reduce((s, i) => s + i.precio * i.cant, 0));
+  const c = cuentas();
+  $("total").textContent = dinero(c.total);
+  $("reglasCarrito").innerHTML = [
+    ...(c.envios.length ? [`Productos: <b>${dinero(c.subtotal)}</b>`] : []),
+    ...c.avisos.map(esc), ...c.faltas.map((f) => `<span style="color:var(--rojo);font-weight:700">${esc(f)}</span>`)
+  ].map((x) => `<div>${x}</div>`).join("");
   $("lista").innerHTML = carrito.length ? carrito.map((i, n) => `
     <div class="item">
       <img src="${esc(src(i.imagen))}" alt="" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
-      <div class="n">${esc(i.nombre)}${i.opcion ? `<br><span class="chico">🎨 ${esc(i.opcion)}</span>` : ""}<br><b>${dinero(i.precio)}</b></div>
+      <div class="n">${esc(i.nombre)}${i.opcion ? `<br><span class="chico">🎨 ${esc(i.opcion)}</span>` : ""}${deTienda(productos.find((p) => p.id === i.id) || {}) ? `<br><span class="tienda-tag">De ${esc(deTienda(productos.find((p) => p.id === i.id)).toUpperCase())}</span>` : ""}<br><b>${dinero(i.precio)}</b></div>
       <div class="cant">
         <button data-menos="${n}">−</button><span>${i.cant}</span><button data-mas="${n}">+</button>
       </div>
@@ -260,7 +302,7 @@ function metodoInicial() {
 if (tienda.tokeQr) $("imgToke").src = tienda.tokeQr;
 if (tienda.tokeLink) { $("abrirToke").href = tienda.tokeLink; $("abrirToke").classList.remove("oculto"); }
 function textoBoton() {
-  const total = carrito.reduce((s, i) => s + i.precio * i.cant, 0);
+  const total = cuentas().total;
   const pp = linkPaypal(total);
   $("metodos").classList.toggle("oculto", !pp && !tienda.tokeQr);
   if (pp) $("usdCarrito").textContent = "US$ " + pp.usd.toFixed(2);
@@ -318,6 +360,7 @@ $("form").addEventListener("submit", async (e) => {
   const casillero = f.get("zona") === "casillero";
   let lugar = fuera ? String(f.get("lugar") || "").trim() : tienda.zonaEntrega;
 
+  if (cuentas().faltas.length) { $("error").textContent = cuentas().faltas[0]; return; }
   if (telefono.replace(/\D/g, "").length < 10) { $("error").textContent = "Escribe un número de teléfono válido."; return; }
   if (fuera && !lugar) { $("error").textContent = "Dinos en qué pueblo o sector estás."; return; }
 
@@ -351,7 +394,8 @@ $("form").addEventListener("submit", async (e) => {
     entrega: casillero ? "casillero" : fuera ? String(f.get("entrega")) : "domicilio",
     nota: (({ toke: "📱 Paga por Toke. ", paypal: "💳 Paga por PayPal. " }[pago] || "🏦 Paga por transferencia. ") + notaCliente).slice(0, 300),
     items: carrito.map((i) => ({ id: i.id, nombre: i.nombre, precio: i.precio, cant: i.cant, ...(i.opcion ? { opcion: i.opcion } : {}) })),
-    total: carrito.reduce((s, i) => s + i.precio * i.cant, 0),
+    total: cuentas().total,
+    ...(cuentas().envios.length ? { envios: cuentas().envios } : {}),
     estado: "nuevo",
     fecha: serverTimestamp()
   };
