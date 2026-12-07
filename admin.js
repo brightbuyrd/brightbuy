@@ -304,11 +304,49 @@ function pintarGaleria() {
     </div>`).join("") : `<span class="chico">Sin fotos todavía.</span>`;
 }
 $("galeria").addEventListener("click", (e) => {
+  if (e.target.tagName === "IMG") { verFoto([...$("galeria").querySelectorAll("img")].indexOf(e.target)); return; }
   const p = e.target.dataset.principal, q = e.target.dataset.quitar;
   if (p !== undefined) { const [f] = fotos.splice(Number(p), 1); fotos.unshift(f); }
   if (q !== undefined) fotos.splice(Number(q), 1);
   pintarGaleria();
 });
+// ----- Ver foto en pantalla completa -----
+document.body.insertAdjacentHTML("beforeend", `
+  <div class="visor oculto" id="visor">
+    <button class="cerrar" id="visorCerrar" title="Cerrar (Esc)">✕</button>
+    <button class="flecha ant" id="visorAnt" title="Anterior (←)">‹</button>
+    <img id="visorImg" alt="" referrerpolicy="no-referrer">
+    <button class="flecha sig" id="visorSig" title="Siguiente (→)">›</button>
+    <div class="abajo">
+      <span id="visorNum"></span>
+      <button id="visorPrincipal">⭐ Hacer principal</button>
+      <button class="quitar" id="visorQuitar">✕ Quitar esta foto</button>
+    </div>
+  </div>`);
+let visorI = 0;
+function verFoto(i) {
+  if (!fotos.length) { $("visor").classList.add("oculto"); return; }
+  visorI = (i + fotos.length) % fotos.length;
+  $("visorImg").src = fotos[visorI];
+  $("visorNum").textContent = `${visorI + 1} de ${fotos.length}`;
+  $("visorPrincipal").classList.toggle("oculto", visorI === 0);
+  $("visor").classList.remove("oculto");
+}
+const cerrarVisor = () => $("visor").classList.add("oculto");
+$("visorCerrar").onclick = cerrarVisor;
+$("visorAnt").onclick = () => verFoto(visorI - 1);
+$("visorSig").onclick = () => verFoto(visorI + 1);
+$("visor").addEventListener("click", (e) => { if (e.target.id === "visor") cerrarVisor(); });
+$("visorPrincipal").onclick = () => { const [f] = fotos.splice(visorI, 1); fotos.unshift(f); pintarGaleria(); verFoto(0); };
+$("visorQuitar").onclick = () => { fotos.splice(visorI, 1); pintarGaleria(); fotos.length ? verFoto(Math.min(visorI, fotos.length - 1)) : cerrarVisor(); };
+document.addEventListener("keydown", (e) => {
+  if ($("visor").classList.contains("oculto")) return;
+  if (e.key === "Escape") cerrarVisor();
+  if (e.key === "ArrowLeft") verFoto(visorI - 1);
+  if (e.key === "ArrowRight") verFoto(visorI + 1);
+  if (e.key === "Delete") $("visorQuitar").click();
+});
+
 $("agregarFoto").onclick = () => {
   const u = $("pImagen").value.trim();
   if (!/^https?:\/\//i.test(u)) { $("msgTraer").textContent = "Pega el link de una imagen (empieza con https://)."; return; }
