@@ -1,7 +1,8 @@
 import { db, auth, configurado, esc, dinero, telWa, FOTO_VACIA, linkPaypal } from "./firebase.js";
 import { tienda } from "./config.js";
 import { textoDireccion } from "./direcciones.js";
-import { collection, getDocs, getDoc, doc, query, orderBy, updateDoc, deleteDoc, writeBatch, serverTimestamp, setDoc, addDoc, onSnapshot }
+import { precargar, src, achicar, subir, esPropia } from "./fotos.js";
+import { collection, getDocs, getDoc, doc, query, orderBy, updateDoc, deleteDoc, writeBatch, serverTimestamp, setDoc, addDoc, onSnapshot, increment }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -89,15 +90,16 @@ async function cargarProductos() {
 }
 
 function pintarProductos() {
+  precargar(productos.map((p) => p.imagen)).then((n) => { if (n) pintarProductos(); });
   $("numProd").textContent = productos.length;
   $("productos").innerHTML = productos.length ? productos.map((p) => {
     const pr = privado[p.id] || {};
     const gan = (Number(p.precio) || 0) - (Number(pr.costo) || 0);
     return `
     <div class="prod-admin ${p.activo ? "" : "apagado"}">
-      <img src="${esc(p.imagen || FOTO_VACIA)}" alt="" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
+      <img src="${esc(src(p.imagen))}" alt="" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
       <div class="n">
-        ${esc(p.nombre)}<br>
+        ${esc(p.nombre)} ${p.tipo === "propio" ? `<span class="etq" style="background:#eef6ff">⚡ Propio · ${Number(p.stock) > 0 ? "quedan " + p.stock : "<b style='color:var(--rojo)'>agotado</b>"}</span>` : ""}<br>
         <span class="chico">Costo ${dinero(pr.costo)} · ${esc(pr.origen || "")} · 📷 ${(p.imagenes || [p.imagen].filter(Boolean)).length}${(p.opciones || []).length ? ` · 🎨 ${p.opciones.length}` : ""}</span>
         <span class="ganancia ${gan < 0 ? "mala" : ""}"> · Ganas ${dinero(gan)}</span>
       </div>
@@ -126,7 +128,8 @@ $("productos").addEventListener("click", async (e) => {
     abrirFormulario({
       id: p.id, link: pr.link || "", nombre: p.nombre, precio: p.precio, costo: pr.costo,
       fotos: p.imagenes?.length ? p.imagenes : [p.imagen].filter(Boolean),
-      opciones: p.opciones || [], descripcion: p.descripcion || ""
+      opciones: p.opciones || [], descripcion: p.descripcion || "",
+      propio: p.tipo === "propio", stock: p.stock
     });
     $("msgTraer").textContent = "";
     return;
@@ -300,7 +303,7 @@ let editandoId = null;
 function pintarGaleria() {
   $("galeria").innerHTML = fotos.length ? fotos.map((u, i) => `
     <div class="ft ${i === 0 ? "principal" : ""}">
-      <img src="${esc(u)}" referrerpolicy="no-referrer" alt="" onerror="this.style.opacity=.3">
+      <img src="${esc(src(u))}" referrerpolicy="no-referrer" alt="" onerror="this.style.opacity=.3">
       <button type="button" class="p" data-principal="${i}" title="Foto principal">${i === 0 ? "⭐" : "☆"}</button>
       <button type="button" class="q" data-quitar="${i}" title="Quitar">✕</button>
     </div>`).join("") : `<span class="chico">Sin fotos todavía.</span>`;
@@ -329,7 +332,7 @@ let visorI = 0;
 function verFoto(i) {
   if (!fotos.length) { $("visor").classList.add("oculto"); return; }
   visorI = (i + fotos.length) % fotos.length;
-  $("visorImg").src = fotos[visorI];
+  $("visorImg").src = src(fotos[visorI]);
   $("visorNum").textContent = `${visorI + 1} de ${fotos.length}`;
   $("visorPrincipal").classList.toggle("oculto", visorI === 0);
   $("visor").classList.remove("oculto");
@@ -357,9 +360,16 @@ $("agregarFoto").onclick = () => {
   pintarGaleria();
 };
 
+let esProductoPropio = false;
 function abrirFormulario(d = {}) {
   editandoId = d.id || null;
-  $("tituloForm").textContent = editandoId ? "✏️ Editar producto" : "Nuevo producto";
+  esProductoPropio = !!d.propio;
+  $("cajaStock").classList.toggle("oculto", !esProductoPropio);
+  $("calcBox").classList.toggle("oculto", esProductoPropio);
+  $("txtCosto").textContent = esProductoPropio ? "Te costó a ti (para saber tu ganancia)" : "Te cuesta (con envío y casillero)";
+  $("pStock").value = d.stock ?? "";
+  $("msgFotos").textContent = "";
+  $("tituloForm").textContent = (editandoId ? "✏️ Editar producto" : "Nuevo producto") + (esProductoPropio ? " propio ⚡" : "");
   $("guardar").textContent = editandoId ? "Guardar cambios" : "Guardar producto";
   if (d.link !== undefined) $("link").value = d.link;
   $("pNombre").value = d.nombre || "";
@@ -371,9 +381,23 @@ function abrirFormulario(d = {}) {
   $("cUsd").value = d.usd || ""; $("cLibras").value = 1;
   $("cResultado").textContent = "Pon el precio en dólares y te calculo todo.";
   if (d.usd) calcular(); else calcGanancia();
+  precargar(fotos).then(pintarGaleria);
   $("nuevo").classList.remove("oculto");
   $("nuevo").scrollIntoView({ behavior: "smooth", block: "start" });
 }
+
+$("nuevoPropio").onclick = () => { $("link").value = ""; $("msgTraer").textContent = ""; abrirFormulario({ propio: true }); };
+
+$("subirFotos").addEventListener("change", async (e) => {
+  const archivos = [...e.target.files].slice(0, 10 - fotos.length);
+  $("msgFotos").textContent = archivos.length ? "⏳ Preparando fotos..." : "";
+  for (const a of archivos) {
+    try { fotos.push(await achicar(a)); pintarGaleria(); }
+    catch (err) { console.error(err); $("msgFotos").textContent = `No se pudo leer "${a.name}".`; }
+  }
+  $("msgFotos").textContent = archivos.length ? `✅ ${archivos.length} foto(s) lista(s). Se suben al guardar.` : "";
+  e.target.value = "";
+});
 
 // Si llegó desde el botón mágico, llenar el formulario solo
 function llenarDesdeMagico() {
@@ -445,18 +469,25 @@ $("guardar").onclick = async () => {
     const ref = editandoId ? doc(db, "productos", editandoId) : doc(collection(db, "productos"));
     const link = $("link").value.trim();
     const opciones = $("pOpciones").value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20);
+    // subir las fotos nuevas que vienen de tu computadora/celular
+    for (let i = 0; i < fotos.length; i++) {
+      if (fotos[i].startsWith("data:")) { $("msgFotos").textContent = `⏳ Subiendo foto ${i + 1}...`; fotos[i] = await subir(fotos[i]); }
+    }
+    $("msgFotos").textContent = "";
     const datos = {
       nombre, precio,
       imagen: fotos[0] || "",
       imagenes: fotos.slice(0, 10),
       opciones,
-      descripcion: $("pDesc").value.trim()
+      descripcion: $("pDesc").value.trim(),
+      tipo: esProductoPropio ? "propio" : "encargo",
+      ...(esProductoPropio ? { stock: Math.max(0, Math.floor(Number($("pStock").value) || 0)) } : {})
     };
     const b = writeBatch(db);
     if (editandoId) b.update(ref, datos);
     else b.set(ref, { ...datos, activo: true, creado: serverTimestamp() });
     b.set(doc(db, "productos_privado", ref.id), {
-      link, costo: Number($("pCosto").value) || 0, origen: origenDe(link)
+      link: esProductoPropio ? "" : link, costo: Number($("pCosto").value) || 0, origen: esProductoPropio ? "Propio" : origenDe(link)
     });
     await b.commit();
     $("nuevo").classList.add("oculto"); $("link").value = "";
@@ -548,6 +579,26 @@ function hiloHtml(p) {
       <small>${x.de === "cliente" ? esc(p.cliente) : "Tú"} · ${new Date(x.fecha).toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" })}</small></div>`).join("")}</div>`;
 }
 
+// ----- Inventario de productos propios -----
+// Baja la cantidad cuando el pedido se confirma (o pasa a un estado más avanzado),
+// y la devuelve si después se cancela.
+async function ajustarStock(p) {
+  const propios = (p.items || []).filter((i) => productos.find((x) => x.id === i.id)?.tipo === "propio");
+  if (!propios.length) return;
+  const avanzado = ["confirmado", "comprado", "llego", "entregado"].includes(p.estado);
+  let signo = 0;
+  if (avanzado && !p.stockDescontado) signo = -1;
+  if (p.estado === "cancelado" && p.stockDescontado) signo = 1;
+  if (!signo) return;
+  const b = writeBatch(db);
+  propios.forEach((i) => b.update(doc(db, "productos", i.id), { stock: increment(signo * i.cant) }));
+  b.update(doc(db, "pedidos", p.id), { stockDescontado: signo < 0 });
+  await b.commit();
+  p.stockDescontado = signo < 0;
+  propios.forEach((i) => { const x = productos.find((y) => y.id === i.id); x.stock = (Number(x.stock) || 0) + signo * i.cant; });
+  pintarProductos();
+}
+
 async function enviarMensaje(p, texto, nuevoEstado) {
   const mensajes = [...(p.mensajes || []), { de: "tienda", texto: texto.slice(0, 500), fecha: Date.now() }];
   const cambios = { mensajes };
@@ -555,6 +606,7 @@ async function enviarMensaje(p, texto, nuevoEstado) {
   await updateDoc(doc(db, "pedidos", p.id), cambios);
   Object.assign(p, cambios);
   await guardarSeguimiento(p);
+  await ajustarStock(p).catch(console.error);
   pintarPedidos();
 }
 
@@ -594,7 +646,7 @@ function pintarPedidos() {
         ${(p.items || []).map((i) => {
           const pr = privado[i.id];
           return `<li>${i.cant} x ${esc(i.nombre)}${i.opcion ? ` (🎨 ${esc(i.opcion)})` : ""} — ${dinero(i.precio * i.cant)}
-            ${pr?.link ? ` · <a href="${esc(pr.link)}" target="_blank" rel="noopener">Comprar en ${esc(pr.origen)}</a>` : ""}</li>`;
+            ${pr?.link ? ` · <a href="${esc(pr.link)}" target="_blank" rel="noopener">Comprar en ${esc(pr.origen)}</a>` : pr?.origen === "Propio" ? ` · <span class="etq" style="background:#eef6ff">⚡ De tu inventario</span>` : ""}</li>`;
         }).join("")}
       </ul>
       ${p.nota ? `<p class="chico">📝 ${esc(p.nota)}</p>` : ""}
@@ -635,6 +687,7 @@ $("pedidos").addEventListener("change", async (e) => {
   p.estado = e.target.value;
   await updateDoc(doc(db, "pedidos", id), { estado: p.estado });
   await guardarSeguimiento(p);
+  await ajustarStock(p).catch(console.error);
   pintarPedidos();
 });
 
@@ -766,7 +819,7 @@ $("reportes").addEventListener("click", async (e) => {
 let chats = [], chatActivo = null, quitarMsgs = null;
 const Hr = tienda.horario || { abre: 8, cierra: 17 };
 const h12 = (h) => `${h % 12 || 12}${h < 12 ? " am" : " pm"}`;
-$("horarioAdmin").textContent = `🤖 El asistente atiende primero. Aquí solo llegan las conversaciones que NO pudo resolver, en tu horario: ${h12(Hr.abre)} a ${h12(Hr.cierra)}, lunes a viernes. Fuera de horario, el asistente pide el número y te llega a "Reportes".`;
+$("horarioAdmin").textContent = `🤖 El asistente atiende primero. Aquí solo llegan SOLICITUDES de las conversaciones que NO pudo resolver (el cliente solo te escribe si aceptas), en tu horario: ${h12(Hr.abre)} a ${h12(Hr.cierra)}, lunes a viernes. Fuera de horario, el asistente pide el número y te llega a "Reportes".`;
 $("verCerrados").onchange = () => pintarChats();
 
 function escucharChats() {
@@ -784,7 +837,7 @@ function pintarChats() {
   $("chatsLista").innerHTML = lista.length ? lista.map((c) => {
     const f = c.actualizado?.toDate ? c.actualizado.toDate().toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" }) : "";
     return `<button class="chat-item ${c.id === chatActivo ? "activo" : ""}" data-chat="${esc(c.id)}">
-      <b>${esc(c.nombre || "Visitante")}</b> ${c.noLeidoAdmin ? `<span class="nuevo-msg">nuevo</span>` : ""}
+      <b>${esc(c.nombre || "Visitante")}</b> ${c.escalado && !c.aceptado ? `<span class="nuevo-msg">🙋 solicitud</span>` : c.noLeidoAdmin ? `<span class="nuevo-msg">nuevo</span>` : ""}
       ${c.registrado ? "" : `<span class="chico"> · sin cuenta</span>`}${c.escalado ? "" : `<span class="chico"> · terminada</span>`}
       <div class="ult">${esc(c.ultimo || "")}</div><div class="chico">${esc(f)}</div></button>`;
   }).join("") : `<p class="chico">No hay conversaciones esperando por ti. 🙂 El asistente está resolviendo todo.</p>`;
@@ -806,12 +859,23 @@ async function abrirChat(id) {
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
       <div><b>${esc(c.nombre || "Visitante")}</b> ${tel ? `<span class="chico">· ${esc(tel)}</span>` : ""}</div>
       <div class="fila" style="flex:0 0 auto">
-        ${c.escalado ? `<button class="btn-sec" id="terminarChat">✅ Terminar conversación</button>` : ""}
+        ${c.escalado && c.aceptado ? `<button class="btn-sec" id="terminarChat">✅ Terminar conversación</button>` : ""}
         <button class="btn-rojo" id="borrarChat">Borrar chat</button>
       </div>
     </div>
-    <div class="hilo" id="hiloChat"></div>
-    <form id="formChat" class="fila" style="margin-top:8px">
+    ${c.resumen ? `<details ${c.aceptado ? "" : "open"} style="margin-top:8px"><summary class="chico"><b>🤖 Lo que habló con el asistente</b></summary>
+      <div class="hilo" style="max-height:200px;white-space:pre-line;font-size:.85rem">${esc(c.resumen)}</div></details>` : ""}
+    ${c.escalado && !c.aceptado ? `
+    <div class="caja" style="background:#fff6d9;border-color:var(--amarillo);margin:8px 0">
+      <b>🙋 ${esc(c.nombre || "Visitante")} quiere hablar contigo.</b>
+      <p class="chico" style="margin:4px 0 8px">Solo te podrá escribir si aceptas.</p>
+      <div class="fila" style="justify-content:flex-start">
+        <button class="btn" style="flex:0 0 auto" id="aceptarChat">✅ Aceptar</button>
+        <button class="btn-rojo" style="flex:0 0 auto" id="rechazarChat">❌ Rechazar</button>
+      </div>
+    </div>` : ""}
+    <div class="hilo ${c.aceptado ? "" : "oculto"}" id="hiloChat"></div>
+    <form id="formChat" class="fila ${c.aceptado ? "" : "oculto"}" style="margin-top:8px">
       <input id="textoChat" maxlength="1000" placeholder="Escribe tu respuesta..." autocomplete="off">
       <button class="btn">Enviar</button>
     </form>`;
@@ -839,9 +903,24 @@ async function abrirChat(id) {
       await updateDoc(doc(db, "chats", id), { ultimo: "Tú: " + texto.slice(0, 110), actualizado: serverTimestamp(), noLeidoCliente: true, noLeidoAdmin: false });
     } catch (err) { console.error(err); alert("No se pudo enviar."); $("textoChat").value = texto; }
   });
+  if ($("aceptarChat")) $("aceptarChat").onclick = async () => {
+    $("aceptarChat").disabled = true;
+    await updateDoc(doc(db, "chats", id), { aceptado: true, noLeidoAdmin: false, noLeidoCliente: true, actualizado: serverTimestamp() });
+    await addDoc(collection(db, "chats", id, "mensajes"), { de: "tienda", texto: `¡Hola${c.nombre && c.nombre !== "Visitante" ? " " + c.nombre.split(" ")[0] : ""}! 👋 Soy de ${tienda.nombre}. ¿En qué te puedo ayudar?`, fecha: serverTimestamp() });
+    c.aceptado = true;
+    abrirChat(id);
+  };
+  if ($("rechazarChat")) $("rechazarChat").onclick = async () => {
+    if (!confirm("¿Rechazar esta solicitud? Al cliente se le pedirá su número para contactarlo después.")) return;
+    await updateDoc(doc(db, "chats", id), { escalado: false, aceptado: false, noLeidoAdmin: false, noLeidoCliente: true, actualizado: serverTimestamp(),
+      aviso: "😔 Ahora mismo no podemos atenderte por el chat. Déjanos tu nombre y número y te contactamos pronto." });
+    chatActivo = null;
+    $("chatConv").innerHTML = `<p class="chico">❌ Solicitud rechazada. Si el cliente deja su número, te llega a "Reportes y errores".</p>`;
+    pintarChats();
+  };
   if ($("terminarChat")) $("terminarChat").onclick = async () => {
     await addDoc(collection(db, "chats", id, "mensajes"), { de: "tienda", texto: "¡Gracias por escribirnos! 💚 Si necesitas algo más, aquí estamos.", fecha: serverTimestamp() });
-    await updateDoc(doc(db, "chats", id), { escalado: false, noLeidoAdmin: false, noLeidoCliente: true, actualizado: serverTimestamp() });
+    await updateDoc(doc(db, "chats", id), { escalado: false, aceptado: false, aviso: "", noLeidoAdmin: false, noLeidoCliente: true, actualizado: serverTimestamp() });
     chatActivo = null;
     $("chatConv").innerHTML = `<p class="chico">✅ Conversación terminada. Si el cliente vuelve a necesitar ayuda, te llega otra vez aquí.</p>`;
     pintarChats();

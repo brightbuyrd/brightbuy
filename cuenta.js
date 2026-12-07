@@ -222,11 +222,94 @@ const visto = (id) => { try { return Number(localStorage.getItem("visto_" + id) 
 const marcarVisto = (id) => { try { localStorage.setItem("visto_" + id, Date.now()); } catch {} };
 
 function hilo(p) {
-  const m = p.mensajes || [];
+  const m = [...(p.mensajes || []), ...(charlas[p.id] || [])];
   if (!m.length) return "";
-  return `<div class="hilo">${m.map((x) => `
-    <div class="msg msg-${x.de === "cliente" ? "cliente" : "tienda"}">${esc(x.texto)}
-      <small>${x.de === "cliente" ? "Tú" : esc(tienda.nombre)} · ${new Date(x.fecha).toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" })}</small></div>`).join("")}</div>`;
+  return `<div class="hilo" data-hilo="${esc(p.id)}">${m.map((x) => `
+    <div class="msg msg-${x.de === "cliente" ? "cliente" : "tienda"}">${formatoBot(x.texto)}
+      <small>${x.de === "cliente" ? "Tú" : x.de === "bot" ? "🤖 Asistente del pedido" : esc(tienda.nombre)} · ${new Date(x.fecha).toLocaleString("es-DO", { dateStyle: "short", timeStyle: "short" })}</small></div>`).join("")}</div>`;
+}
+
+// ----- Asistente del pedido -----
+// Contesta preguntas sobre ESE pedido. No te llegan a ti: si quieren hablar contigo, los manda a Contáctanos.
+const charlas = {};   // conversación con el asistente (solo en este navegador)
+const formatoBot = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
+const limpiarTxt = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+function motivoCancelacion(p) {
+  const deTienda = (p.mensajes || []).filter((m) => m.de === "tienda");
+  const ultimo = deTienda[deTienda.length - 1];
+  if (ultimo) return `Tu pedido fue cancelado por la tienda. Este fue el motivo:\n«${ultimo.texto}»`;
+  return "Este pedido se canceló desde tu cuenta (lo cancelaste tú).";
+}
+
+function respuestaPedido(p, pregunta) {
+  const t = " " + limpiarTxt(pregunta) + " ";
+  const has = (...ws) => ws.some((w) => t.includes(w));
+  const codigo = p.id.slice(0, 6).toUpperCase();
+  const pago = formaPago(p.nota);
+  if (has("persona", "humano", "hablar con", "dueno", "alguien", "asesor"))
+    return { texto: "Para hablar con una persona, toca el botón de abajo 👇. Te atienden en **Contáctanos**.", contacto: true };
+  if (p.estado === "cancelado" && has("cancel", "por que", "porque", "motivo", "razon", "paso"))
+    return { texto: motivoCancelacion(p) + "\n\nSi tienes otra pregunta, puedes hablar con nosotros en Contáctanos.", contacto: true };
+  if (has("dinero", "reembolso", "devuelv", "devolucion", "devolver", "reintegr"))
+    return reembolso(p);
+  if (has("cancel")) return { texto: p.estado === "nuevo"
+      ? "Puedes cancelarlo tú mismo con el botón **Cancelar pedido** de abajo, porque todavía está en **Recibido**."
+      : p.estado === "cancelado" ? motivoCancelacion(p)
+      : p.estado === "confirmado" ? reembolso(p).texto
+      : reembolso(p).texto, contacto: p.estado !== "nuevo" && p.estado !== "cancelado" };
+  if (has("pag", "transfer", "toke", "paypal", "deposit"))
+    return { texto: p.estado === "nuevo"
+      ? `Este pedido es de **${dinero(p.total)}** y escogiste pagar con ${pago || "transferencia"}.` + (pago.includes("PayPal") ? " Toca **Pagar** abajo." : "") + "\nCuando paguemos verificado, el estado cambia a **Confirmado**."
+      : p.estado === "cancelado" ? "Este pedido está cancelado, no tienes que pagarlo."
+      : "✅ Ya recibimos tu pago de este pedido." };
+  if (has("llega", "cuando", "donde", "estado", "tarda", "dias", "rastreo", "seguimiento", "va ")) {
+    const est = {
+      nuevo: "Lo recibimos y lo vamos a confirmar contigo. Cuando pagues, lo pedimos.",
+      confirmado: `Ya pagaste ✅ y lo estamos pidiendo. Llega en unos **${tienda.diasEntrega}**.`,
+      comprado: `Ya lo compramos y viene de camino 🚚. Llega en unos **${tienda.diasEntrega}** desde que se compró.`,
+      llego: p.entrega === "domicilio" ? "¡Ya llegó! 🎉 Pronto coordinamos la entrega en tu casa." : "¡Ya llegó! 🎉 Ya puedes pasar a buscarlo.",
+      entregado: "Este pedido ya fue entregado ✅. ¡Gracias por tu compra!",
+      cancelado: motivoCancelacion(p)
+    }[p.estado] || "";
+    return { texto: est + (p.rastreo ? `\nNúmero de rastreo: **${p.rastreo}** (míralo en 📍 Seguimiento).` : "") };
+  }
+  if (has("direccion", "envio", "casillero", "entrega"))
+    return { texto: p.direccion ? `Lo enviamos a **${p.direccion.alias || p.direccion.nombre}** (${p.direccion.ciudad}, ${p.direccion.estado}).`
+      : p.entrega === "domicilio" ? `Te lo llevamos a tu casa en ${tienda.zonaEntrega}.` : `Lo pasas a buscar en ${tienda.zonaEntrega}.` };
+  if (has("gracias", "ok", "listo", "perfecto", "dale"))
+    return { texto: "¡A la orden! 😊" };
+  return { texto: `No estoy seguro de eso 😅. Puedo decirte por qué se canceló, cuándo llega, cómo pagar o a dónde se envía.\nSi prefieres, habla con una persona en **Contáctanos** 👇`, contacto: true };
+}
+
+// Política: el dinero se devuelve completo si TODAVÍA NO compramos el producto.
+// Si ya lo compramos, ese dinero se usó para traer SU producto. Se explica con claridad y cariño.
+function reembolso(p) {
+  const yaComprado = ["comprado", "llego", "entregado"].includes(p.estado);
+  if (p.estado === "cancelado") return { texto:
+    "Sí 💚. Este pedido se canceló **antes de que compráramos tu producto**, así que si ya habías pagado, te devolvemos **todo tu dinero**, sin descuentos.\n" +
+    "Toca el botón de abajo para coordinar la devolución con una persona 👇", contacto: true };
+  if (p.estado === "nuevo") return { texto:
+    "Todavía no hemos comprado tu producto, así que si cambias de idea no pierdes nada: puedes **cancelar el pedido** con el botón de abajo.\n" +
+    "Si ya habías pagado, te devolvemos **todo tu dinero** 💚." };
+  if (p.estado === "confirmado") return { texto:
+    "Ya recibimos tu pago ✅. Si quieres cancelar, hazlo **lo antes posible**: mientras no hayamos comprado tu producto, te devolvemos **todo tu dinero**.\n" +
+    "Toca el botón de abajo y te atiende una persona 👇", contacto: true };
+  if (yaComprado) return { texto:
+    "Te explico con transparencia 🙏: trabajamos **por encargo**, o sea, compramos cada producto **especialmente para ti** con el dinero de tu pago. " +
+    "Como tu producto **ya fue comprado**, ese dinero ya se usó para traerlo, y por eso no podemos devolverlo.\n\n" +
+    "Pero no te dejamos solo 💚: si tu producto llega **dañado, incompleto o diferente** a lo que pediste, escríbenos con fotos y te ayudamos a resolverlo con la tienda.", contacto: true };
+  return { texto: "Habla con nosotros en **Contáctanos** y lo vemos juntos 👇", contacto: true };
+}
+
+function sugerencias(p) {
+  const s = [];
+  if (p.estado === "cancelado") s.push("¿Por qué se canceló?", "¿Me devuelven el dinero?");
+  else if (p.estado === "nuevo") s.push("¿Cómo pago?", "¿Cuándo llega?", "¿Puedo cancelar?");
+  else if (p.estado === "confirmado") s.push("¿Cuándo llega?", "¿Me devuelven el dinero si cancelo?");
+  else if (p.estado !== "entregado") s.push("¿Dónde está mi pedido?", "¿Cuándo llega?");
+  s.push("Hablar con una persona");
+  return s;
 }
 
 function pintar() {
@@ -259,15 +342,15 @@ function pintar() {
       ${p.rastreo ? `<p class="chico">Rastreo: <b>${esc(p.rastreo)}</b></p>` : ""}
       ${bloqueResenas(p)}
       ${hilo(p)}
-      ${p.estado !== "entregado" || (p.mensajes || []).length ? `
-      <div class="fila" style="margin-top:6px">
-        <input data-resp="${esc(p.id)}" maxlength="300" placeholder="Escríbenos aquí...">
-        <button class="btn-sec" data-responder="${esc(p.id)}">Enviar</button>
-      </div>` : ""}
+      <div class="chips" style="margin:8px 0 4px">${sugerencias(p).map((q) => `<button class="chip" data-preg="${esc(p.id)}" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+      ${(charlas[p.id] || []).some((m) => m.contacto) ? `<button class="btn" style="margin:4px 0" data-contacto="${esc(p.id)}">💬 Hablar con una persona en Contáctanos</button>` : ""}
+      <div class="fila" style="margin-top:4px">
+        <input data-resp="${esc(p.id)}" maxlength="300" placeholder="🤖 Pregúntale al asistente sobre este pedido...">
+        <button class="btn-sec" data-responder="${esc(p.id)}">Preguntar</button>
+      </div>
       <div class="fila" style="justify-content:flex-start;margin-top:8px">
         <a class="btn-sec" style="flex:0 0 auto;text-decoration:none" href="seguimiento.html?id=${encodeURIComponent(p.id)}">📍 Seguimiento</a>
         ${pp ? `<a class="btn-sec" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${esc(pp.url)}">💳 Pagar US$ ${pp.usd.toFixed(2)}</a>` : ""}
-        <button class="btn-sec" style="flex:0 0 auto" data-abrir-chat>💬 Ayuda</button>
         ${p.estado === "nuevo" ? `<button class="btn-rojo" style="flex:0 0 auto" data-cancelar="${esc(p.id)}">Cancelar pedido</button>` : ""}
       </div>
     </div>`;
@@ -304,25 +387,37 @@ $("pedidos").addEventListener("click", async (e) => {
   }
 });
 
-$("pedidos").addEventListener("click", async (e) => {
-  const idR = e.target.dataset.responder;
-  if (!idR) return;
-  const p = pedidos.find((x) => x.id === idR);
-  const caja = document.querySelector(`[data-resp="${CSS.escape(idR)}"]`);
-  const texto = caja.value.trim();
-  if (!texto) { caja.focus(); return; }
-  e.target.disabled = true;
-  try {
-    const mensajes = [...(p.mensajes || []), { de: "cliente", texto: texto.slice(0, 300), fecha: Date.now() }];
-    await updateDoc(doc(db, "pedidos", p.id), { mensajes });
-    p.mensajes = mensajes;
-    pintar();
-  } catch (err) {
-    console.error(err);
-    e.target.disabled = false;
-    alert("No se pudo enviar. Intenta otra vez.");
+function preguntarPedido(id, texto) {
+  const p = pedidos.find((x) => x.id === id);
+  if (!p || !texto) return;
+  const c = charlas[id] = charlas[id] || [];
+  c.push({ de: "cliente", texto, fecha: Date.now() });
+  const r = respuestaPedido(p, texto);
+  c.push({ de: "bot", texto: r.texto, fecha: Date.now(), contacto: !!r.contacto });
+  pintar();
+  const h = document.querySelector(`[data-hilo="${CSS.escape(id)}"]`);
+  if (h) h.scrollTop = h.scrollHeight;
+}
+
+$("pedidos").addEventListener("click", (e) => {
+  const t = e.target.dataset;
+  if (t.responder) {
+    const caja = document.querySelector(`[data-resp="${CSS.escape(t.responder)}"]`);
+    if (!caja.value.trim()) { caja.focus(); return; }
+    preguntarPedido(t.responder, caja.value.trim().slice(0, 300));
   }
+  if (t.preg) {
+    if (t.q === "Hablar con una persona") { hablarConPersona(t.preg); return; }
+    preguntarPedido(t.preg, t.q);
+  }
+  if (t.contacto) hablarConPersona(t.contacto);
 });
+
+// Abre "Contáctanos" con el pedido ya mencionado: ahí el asistente manda la solicitud para hablar contigo
+function hablarConPersona(id) {
+  const codigo = id.slice(0, 6).toUpperCase();
+  if (window.chatPreguntar) window.chatPreguntar(`Quiero hablar con una persona sobre mi pedido ${codigo}`);
+}
 
 $("pedidos").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.dataset.resp) document.querySelector(`[data-responder="${CSS.escape(e.target.dataset.resp)}"]`).click();

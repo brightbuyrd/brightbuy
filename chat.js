@@ -51,6 +51,12 @@ const RESPUESTAS = [
   { id: "cancelar", claves: ["cancelar", "cancelo", "ya no lo quiero", "anular", "arrepenti"],
     texto: () => `Puedes cancelar tu pedido en [Mi cuenta] mientras diga **"Recibido"**.\nSi ya lo pagaste o ya lo compramos, dime **"hablar con una persona"**.` },
 
+  { id: "reembolso", claves: ["reembolso", "devuelven el dinero", "devolver el dinero", "devuelven mi dinero", "mi dinero", "me devuelven", "reintegro", "devolucion del dinero"],
+    texto: () => `Te explico cómo funciona, con transparencia 🙏:\n` +
+      `✅ **Si todavía no hemos comprado tu producto**, te devolvemos **todo tu dinero**.\n` +
+      `📦 Trabajamos **por encargo**: compramos cada producto **especialmente para ti** con tu pago. Cuando ya está comprado, ese dinero ya se usó para traerlo, y por eso no se puede devolver.\n` +
+      `💚 Si te llega **dañado, incompleto o diferente**, te ayudamos a resolverlo.\n\nPuedes ver en qué paso va tu pedido en [Mi cuenta].` },
+
   { id: "devolucion", claves: ["devolver", "devolucion", "garantia", "danado", "roto", "malo", "no funciona", "defecto", "reembolso", "cambio", "problema", "error", "falla", "queja", "reportar"],
     texto: () => `Lamento eso 😔. Cuéntame qué pasó y con cuál pedido, y lo resolvemos.`, avisar: true, pedirDatos: "problema" },
 
@@ -69,7 +75,7 @@ const RESPUESTAS = [
   { id: "precio", claves: ["precio", "cuanto cuesta", "cuanto vale", "barato", "descuento", "oferta", "rebaja"],
     texto: () => `Los precios están en cada producto. 🏷️ Ya incluyen traerlo hasta ${zona}. Si quieres el precio de algo que no está, pega el link aquí.` },
 
-  { id: "humano", claves: ["persona", "humano", "hablar con alguien", "whatsapp", "llamar", "numero", "telefono", "contacto", "dueno", "asesor", "atencion"],
+  { id: "humano", claves: ["persona", "humano", "hablar con alguien", "hablar con una persona", "quiero hablar", "whatsapp", "llamar", "numero", "telefono", "contacto", "dueno", "asesor", "atencion"],
     texto: () => enHorario() ? `¡Claro! Ya le avisé a una persona, te responde aquí mismo en un momento. 🙂` : `Ahora mismo estamos fuera de horario (${textoHorario}). 🕗`, avisar: true, pedirDatos: "contacto" },
 
   { id: "gracias", claves: ["gracias", "ok", "okey", "perfecto", "listo", "dale", "bendiciones", "chao", "adios"],
@@ -157,18 +163,26 @@ const formato = (t) => esc(t)
   .replace(/\[Mi cuenta\]/g, `<a href="mi-cuenta.html">Mi cuenta</a>`);
 
 function pintarEstado() {
-  $("chatEstado").textContent = escalado && enHorario()
-    ? "🙋 Te está atendiendo una persona"
-    : enHorario()
-      ? "🤖 Asistente · si no puedo ayudarte, te paso con una persona"
-      : `🌙 Fuera de horario (${textoHorario}) · asistente automático`;
+  $("chatEstado").textContent = aceptado
+    ? "🙋 Hablando con una persona"
+    : escalado
+      ? "⏳ Esperando que una persona acepte tu solicitud"
+      : enHorario()
+        ? "🤖 Asistente · si no puedo ayudarte, te paso con una persona"
+        : `🌙 Fuera de horario (${textoHorario}) · asistente automático`;
+  // Mientras espera que lo acepten, no puede escribir
+  const esperando = escalado && !aceptado;
+  $("chatTexto").disabled = esperando;
+  $("chatTexto").placeholder = esperando ? "⏳ Esperando que te acepten..." : aceptado ? "Escríbele a la persona..." : "Escribe tu mensaje...";
+  $("chatOpc").classList.toggle("oculto", escalado);
 }
 
 // ---------- Conversación ----------
-// Mientras el asistente resuelve, la conversación vive solo en el navegador del cliente.
-// Si NO puede resolver (en horario), se "escala": se guarda y te llega a la pestaña Chats.
+// 1) El asistente atiende. La conversación vive solo en el navegador del cliente.
+// 2) Si NO puede resolver (en horario), manda una SOLICITUD a tu pestaña Chats.
+// 3) El cliente solo te puede escribir cuando TÚ aceptas la solicitud.
 let uid = null, chatRef = null, nombreCliente = "", registrado = false;
-let escalado = false, historial = [], mensajes = [], quitar = null, quitarDoc = null;
+let escalado = false, aceptado = false, historial = [], mensajes = [], quitar = null, quitarDoc = null;
 
 async function miNombre(u) {
   if (u.isAnonymous) return "";
@@ -182,57 +196,68 @@ function suscribir() {
     pintarMensajes();
   }, () => {});
 }
+const nota = (texto) => { historial.push({ de: "bot", texto, fecha: new Date() }); pintarMensajes(); };
 
 if (configurado) onAuthStateChanged(auth, async (u) => {
   if (quitar) { quitar(); quitar = null; }
   if (quitarDoc) { quitarDoc(); quitarDoc = null; }
-  chatRef = null; mensajes = []; escalado = false;
+  chatRef = null; mensajes = []; escalado = false; aceptado = false;
   if (!u) { pintarEstado(); return; }
   uid = u.uid; registrado = !u.isAnonymous;
   nombreCliente = await miNombre(u);
   chatRef = doc(db, "chats", uid);
+  let primera = true;
   quitarDoc = onSnapshot(chatRef, (d) => {
     existeDoc = d.exists();
     const datos = existeDoc ? d.data() : {};
-    const antes = escalado;
+    const antesEsc = escalado, antesAcep = aceptado;
     escalado = !!datos.escalado;
-    if (escalado) suscribir();
-    if (antes && !escalado) {   // tú cerraste la conversación
-      if (quitar) { quitar(); quitar = null; }
-      historial = [{ de: "bot", texto: "✅ Conversación terminada. Si necesitas algo más, escríbeme aquí. 🙂", fecha: new Date() }];
-      pintarMensajes();
+    aceptado = escalado && !!datos.aceptado;
+    if (aceptado) suscribir();
+    if (!primera) {
+      if (!antesAcep && aceptado) nota("✅ Una persona aceptó tu solicitud. Ya puedes escribirle aquí. 🙋");
+      if (antesEsc && !escalado) {
+        if (quitar) { quitar(); quitar = null; }
+        mensajes = [];
+        if (datos.aviso) { nota(datos.aviso); pedirDatos("contacto", "Solicitud de chat no atendida"); }
+        else nota("✅ Conversación terminada. Si necesitas algo más, escríbeme aquí. 🙂");
+      }
     }
+    primera = false;
     const nuevo = !!datos.noLeidoCliente;
     $("chatPunto").classList.toggle("oculto", !nuevo || !$("chatCaja").classList.contains("oculto"));
     if (nuevo && !$("chatCaja").classList.contains("oculto")) marcarLeido();
     pintarEstado();
+    pintarMensajes();
   }, () => {});
 });
 
 let existeDoc = false;
 function marcarLeido() { if (chatRef && existeDoc) setDoc(chatRef, { noLeidoCliente: false }, { merge: true }).catch(() => {}); }
 
-// Guarda un mensaje: en el navegador, o en la base de datos si ya está escalado
+// Guarda un mensaje: en el navegador, o en la base de datos si ya hablas con una persona
 async function decir(de, texto) {
-  if (!escalado) { historial.push({ de, texto, fecha: new Date() }); pintarMensajes(); return; }
+  if (!aceptado) { historial.push({ de, texto, fecha: new Date() }); pintarMensajes(); return; }
   await addDoc(collection(chatRef, "mensajes"), { de, texto: texto.slice(0, 1000), fecha: serverTimestamp() });
   await setDoc(chatRef, { nombre: nombreCliente || "Visitante", registrado, actualizado: serverTimestamp(), ultimo: texto.slice(0, 120),
     ...(de === "cliente" ? { noLeidoAdmin: true } : {}) }, { merge: true });
 }
 
-// Pasar la conversación a una persona (tú)
+// Mandar SOLICITUD para hablar con una persona (tú la aceptas o rechazas en el admin)
 async function escalar() {
   if (escalado || !configurado) return;
   if (!auth.currentUser) await signInAnonymously(auth);
   for (let i = 0; i < 100 && !chatRef; i++) await esperar(50);
   if (!chatRef) throw new Error("sin conexión");
-  // copiar lo que se habló con el asistente para que tengas el contexto
-  for (const m of historial) await addDoc(collection(chatRef, "mensajes"), { de: m.de, texto: m.texto.slice(0, 1000), fecha: serverTimestamp() });
+  // resumen de lo que habló con el asistente, para que tengas el contexto
+  const resumen = historial.filter((m) => m.de !== "bot" || historial.indexOf(m) > historial.length - 6)
+    .slice(-12).map((m) => (m.de === "cliente" ? "Cliente: " : "Asistente: ") + m.texto.replace(/\*\*/g, "")).join("\n").slice(-1500);
   await setDoc(chatRef, { nombre: nombreCliente || "Visitante", registrado, escalado: true, noLeidoAdmin: true, noLeidoCliente: false,
-    actualizado: serverTimestamp(), ultimo: (historial.filter((m) => m.de === "cliente").pop() || { texto: "" }).texto.slice(0, 120) }, { merge: true });
-  escalado = true; historial = [];
-  suscribir();
+    actualizado: serverTimestamp(), resumen, aviso: "",
+    ultimo: (historial.filter((m) => m.de === "cliente").pop() || { texto: "" }).texto.slice(0, 120) }, { merge: true });
+  escalado = true;
   pintarEstado();
+  pintarMensajes();
 }
 
 const bienvenida = () => `¡Hola${nombreCliente ? " " + nombreCliente.split(" ")[0] : ""}! 👋 Soy el asistente de **${T.nombre}**.\n` +
@@ -241,13 +266,13 @@ const bienvenida = () => `¡Hola${nombreCliente ? " " + nombreCliente.split(" ")
 function pintarMensajes() {
   const caja = $("chatMsgs");
   const formularios = [...caja.querySelectorAll(".chat-datos")].map((f) => f.closest(".chat-m"));
-  const lista = escalado ? mensajes : historial;
+  const lista = [...historial, ...(aceptado ? mensajes : [])];
   caja.innerHTML = `<div class="chat-m chat-bot">${formato(bienvenida())}</div>` + lista.map((m) => {
     const f = m.fecha?.toDate ? m.fecha.toDate() : m.fecha instanceof Date ? m.fecha : null;
     const hora = f ? f.toLocaleTimeString("es-DO", { hour: "numeric", minute: "2-digit" }) : "";
     const quien = m.de === "tienda" ? `<small>🙋 ${esc(T.nombre)} · ${hora}</small>` : m.de === "bot" ? `<small>🤖 Asistente · ${hora}</small>` : `<small>${hora}</small>`;
     return `<div class="chat-m chat-${m.de === "cliente" ? "cliente" : m.de === "tienda" ? "tienda" : "bot"}">${formato(m.texto)}${quien}</div>`;
-  }).join("");
+  }).join("") + (escalado && !aceptado ? `<div class="chat-m chat-bot">⏳ <b>Solicitud enviada.</b> Cuando una persona la acepte, te aviso aquí y le podrás escribir.</div>` : "");
   formularios.forEach((f) => caja.appendChild(f));   // mantener formularios abiertos
   caja.scrollTop = caja.scrollHeight;
 }
@@ -256,9 +281,10 @@ function pintarMensajes() {
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 async function responder(pregunta, consulta = pregunta) {
+  if (escalado && !aceptado) return;            // esperando que lo acepten
   try { await decir("cliente", pregunta); }
   catch (e) { console.error(e); local(`No se pudo enviar 😕. Revisa tu internet.`); return; }
-  if (escalado && enHorario()) return;          // ya hablas con una persona: el asistente no interrumpe
+  if (aceptado) return;                         // ya habla con una persona: el asistente no interrumpe
 
   const r = entender(consulta);
   await esperar(400);
@@ -271,18 +297,21 @@ async function responder(pregunta, consulta = pregunta) {
     }
   }
   const necesitaPersona = !r || r.avisar;
-  if (r) await decir("bot", r.texto());
+  if (r && !(r.id === "humano" && enHorario())) await decir("bot", r.texto());
 
   if (!necesitaPersona) return;                 // el asistente lo resolvió ✅
   if (enHorario()) {
     if (!r) await decir("bot", `Esa no me la sé 😅.`);
-    if (!r || r.id !== "humano") await decir("bot", `Te paso con una persona 🙋. Espera un momento aquí, te responde en este mismo chat.`);
+    await decir("bot", `Le envié una **solicitud** a una persona para que te atienda 🙋. Cuando la acepte, podrás escribirle aquí mismo.`);
     try { await escalar(); } catch (e) { console.error(e); local("No se pudo conectar 😕. Intenta otra vez."); }
   } else if (!r || r.pedirDatos) {
     if (!r) await decir("bot", `Esa no me la sé todavía 😅. Ahora estamos fuera de horario (${textoHorario}).\nDéjame tu **nombre** y tu **número** y te contactamos.`);
     pedirDatos(r ? r.pedirDatos : "pregunta", pregunta);
   }
 }
+
+// Otras páginas pueden abrir el chat con una pregunta ya escrita
+window.chatPreguntar = (texto) => { abrir(); responder(texto); };
 
 // Mensaje solo en pantalla (no se guarda)
 function local(html) {

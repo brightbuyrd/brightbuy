@@ -1,6 +1,7 @@
 import { db, auth, configurado, esc, dinero, FOTO_VACIA, linkPaypal } from "./firebase.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { formularioHtml, leerFormulario, validar, nuevoId } from "./direcciones.js";
+import { precargar, src } from "./fotos.js";
 import { getDoc, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { tienda } from "./config.js";
 import { collection, getDocs, query, where, addDoc, serverTimestamp }
@@ -86,6 +87,8 @@ async function cargar() {
     productos = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.creado?.seconds || 0) - (a.creado?.seconds || 0));
     pintar();
+    // fotos propias (subidas por ti): se cargan y se vuelve a pintar
+    if (await precargar([...productos.map((p) => p.imagen), ...carrito.map((i) => i.imagen)])) { pintar(); pintarCarrito(); }
   } catch (e) {
     console.error(e);
     $("grid").innerHTML = `<p class="vacio">No se pudieron cargar los productos.</p>`;
@@ -128,32 +131,37 @@ function pintar() {
     return;
   }
   $("grid").innerHTML = lista.map((p) => `
-    <div class="card">
-      <img src="${esc(p.imagen || FOTO_VACIA)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'" data-ver="${esc(p.id)}">
+    <div class="card ${agotado(p) ? "apagado" : ""}">
+      <img src="${esc(src(p.imagen))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'" data-ver="${esc(p.id)}">
       <div class="info">
+        ${p.tipo === "propio" ? `<span class="inmediata">⚡ Entrega inmediata</span>` : ""}
         <h3 data-ver="${esc(p.id)}">${esc(p.nombre)}</h3>
         ${estrellasHtml(p.id)}
         ${(p.opciones || []).length ? `<span class="chico">🎨 ${p.opciones.length} colores</span>` : ""}
+        ${p.tipo === "propio" && !agotado(p) && Number(p.stock) <= 5 ? `<span class="chico" style="color:var(--rojo)">¡Solo quedan ${Number(p.stock)}!</span>` : ""}
         <div class="precio">${dinero(p.precio)}</div>
+        ${agotado(p) ? `<button class="btn-sec" disabled>Agotado</button>` : `
         <button class="btn" data-ya="${esc(p.id)}">Comprar ahora</button>
-        <button class="btn-sec" data-add="${esc(p.id)}">Agregar al carrito 🛒</button>
+        <button class="btn-sec" data-add="${esc(p.id)}">Agregar al carrito 🛒</button>`}
       </div>
     </div>`).join("");
 }
+const agotado = (p) => p.tipo === "propio" && !(Number(p.stock) > 0);
 
 // ---------- Página del producto ----------
 let fichaOpcion = "";
-function abrirFicha(id) {
+async function abrirFicha(id) {
   const p = productos.find((x) => x.id === id);
   if (!p) return;
+  await precargar(fotosDe(p));
   const fotos = fotosDe(p);
   const rs = resenasDe(id);
   fichaOpcion = "";
   $("fichaCont").innerHTML = `
     <div class="ficha-fotos">
-      <img class="grande" id="fichaGrande" src="${esc(fotos[0] || FOTO_VACIA)}" referrerpolicy="no-referrer" alt="" onerror="this.src='${FOTO_VACIA}'">
+      <img class="grande" id="fichaGrande" src="${esc(src(fotos[0]))}" referrerpolicy="no-referrer" alt="" onerror="this.src='${FOTO_VACIA}'">
       ${fotos.length > 1 ? `<div class="ficha-miniaturas">${fotos.map((f, i) =>
-        `<img src="${esc(f)}" data-foto="${i}" class="${i === 0 ? "activa" : ""}" referrerpolicy="no-referrer" alt="" onerror="this.remove()">`).join("")}</div>` : ""}
+        `<img src="${esc(src(f))}" data-foto="${i}" class="${i === 0 ? "activa" : ""}" referrerpolicy="no-referrer" alt="" onerror="this.remove()">`).join("")}</div>` : ""}
     </div>
     <h2 style="margin:10px 0 4px;font-size:1.15rem">${esc(p.nombre)}</h2>
     ${estrellasHtml(id)}
@@ -162,9 +170,12 @@ function abrirFicha(id) {
     ${(p.opciones || []).length ? `<p class="label">Escoge el color:</p>
       <div class="opciones" id="fichaOpciones">${p.opciones.map((o) => `<button type="button" data-op="${esc(o)}">${esc(o)}</button>`).join("")}</div>` : ""}
     <p id="fichaError" class="error"></p>
+    ${agotado(p) ? `<button class="btn-sec" style="width:100%;padding:13px" disabled>Agotado por ahora</button>` : `
     <button class="btn" style="width:100%;padding:13px;margin-bottom:8px" data-ficha="ya">⚡ Comprar ahora</button>
-    <button class="btn-sec" style="width:100%;padding:12px" data-ficha="add">🛒 Agregar al carrito</button>
-    <p class="chico" style="text-align:center">🚚 Llega en ${esc(tienda.diasEntrega)} · Entrega en ${esc(tienda.zonaEntrega)}</p>
+    <button class="btn-sec" style="width:100%;padding:12px" data-ficha="add">🛒 Agregar al carrito</button>`}
+    <p class="chico" style="text-align:center">${p.tipo === "propio"
+      ? `⚡ <b>Lo tenemos aquí:</b> entrega inmediata en ${esc(tienda.zonaEntrega)}${Number(p.stock) > 0 ? ` · Quedan ${Number(p.stock)}` : ""}`
+      : `🚚 Llega en ${esc(tienda.diasEntrega)} · Entrega en ${esc(tienda.zonaEntrega)}`}</p>
     <h3 style="margin:18px 0 4px">Reseñas ${rs.length ? `(${rs.length})` : ""}</h3>
     ${rs.length ? rs.map((r) => `
       <div class="resena">
@@ -202,7 +213,10 @@ function agregar(id, opcion = "", comprarYa = false) {
   const p = productos.find((x) => x.id === id);
   if (!p) return;
   if ((p.opciones || []).length && !opcion) { abrirFicha(id); return; }   // tiene colores: que escoja primero
+  if (agotado(p)) return;
   const ya = carrito.find((x) => x.id === id && (x.opcion || "") === opcion);
+  const enCarrito = carrito.filter((x) => x.id === id).reduce((s, x) => s + x.cant, 0);
+  if (p.tipo === "propio" && enCarrito >= Number(p.stock)) { alert(`Solo tenemos ${Number(p.stock)} disponible(s) de este producto.`); return; }
   if (ya) ya.cant++;
   else carrito.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio) || 0, imagen: p.imagen || "", cant: 1, ...(opcion ? { opcion } : {}) });
   guardar(); pintarCarrito();
@@ -218,7 +232,7 @@ function pintarCarrito() {
   $("total").textContent = dinero(carrito.reduce((s, i) => s + i.precio * i.cant, 0));
   $("lista").innerHTML = carrito.length ? carrito.map((i, n) => `
     <div class="item">
-      <img src="${esc(i.imagen || FOTO_VACIA)}" alt="" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
+      <img src="${esc(src(i.imagen))}" alt="" referrerpolicy="no-referrer" onerror="this.src='${FOTO_VACIA}'">
       <div class="n">${esc(i.nombre)}${i.opcion ? `<br><span class="chico">🎨 ${esc(i.opcion)}</span>` : ""}<br><b>${dinero(i.precio)}</b></div>
       <div class="cant">
         <button data-menos="${n}">−</button><span>${i.cant}</span><button data-mas="${n}">+</button>
@@ -277,7 +291,12 @@ $("cerrar").onclick = () => $("panel").classList.add("oculto");
 $("panel").addEventListener("click", (e) => { if (e.target.id === "panel") $("panel").classList.add("oculto"); });
 $("lista").addEventListener("click", (e) => {
   const mas = e.target.dataset.mas, menos = e.target.dataset.menos;
-  if (mas !== undefined) carrito[mas].cant++;
+  if (mas !== undefined) {
+    const it = carrito[mas], p = productos.find((x) => x.id === it.id);
+    const total = carrito.filter((x) => x.id === it.id).reduce((s, x) => s + x.cant, 0);
+    if (p && p.tipo === "propio" && total >= Number(p.stock)) alert(`Solo tenemos ${Number(p.stock)} disponible(s) de este producto.`);
+    else it.cant++;
+  }
   if (menos !== undefined) { carrito[menos].cant--; if (carrito[menos].cant <= 0) carrito.splice(menos, 1); }
   guardar(); pintarCarrito();
 });

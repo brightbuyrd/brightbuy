@@ -16,6 +16,13 @@ service cloud.firestore {
       allow write: if esAdmin();
     }
 
+    // Fotos que subes tú (productos propios): todos las ven, solo tú las subes
+    match /fotos/{id} {
+      allow read: if true;
+      allow write: if esAdmin() && request.resource.data.data is string && request.resource.data.data.size() < 950000;
+      allow delete: if esAdmin();
+    }
+
     // Link original y costo: solo tú
     match /productos_privado/{id} {
       allow read, write: if esAdmin();
@@ -37,15 +44,24 @@ service cloud.firestore {
         && request.resource.data.estado == 'cancelado';
     }
 
-    // Chats en vivo: cada cliente ve solo su chat; tú ves todos
+    // Chats: el cliente solo te puede escribir cuando TÚ aceptas su solicitud
     match /chats/{uid} {
       allow read: if dueno(uid) || esAdmin();
       allow update, delete: if esAdmin();
-      allow create, update: if dueno(uid)
-        && request.resource.data.keys().hasOnly(['nombre','registrado','actualizado','ultimo','noLeidoAdmin','noLeidoCliente','escalado'])
-        && (!('escalado' in request.resource.data) || request.resource.data.escalado == true || request.resource.data.escalado == resource.data.get('escalado', false))
-        && (!('nombre' in request.resource.data) || (request.resource.data.nombre is string && request.resource.data.nombre.size() <= 80))
-        && (!('ultimo' in request.resource.data) || (request.resource.data.ultimo is string && request.resource.data.ultimo.size() <= 200));
+      allow create: if dueno(uid)
+        && request.resource.data.keys().hasOnly(['nombre','registrado','actualizado','ultimo','noLeidoAdmin','noLeidoCliente','escalado','resumen','aviso','aceptado'])
+        && request.resource.data.get('aceptado', false) == false
+        && request.resource.data.get('nombre', '').size() <= 80
+        && request.resource.data.get('ultimo', '').size() <= 200
+        && request.resource.data.get('resumen', '').size() <= 1600;
+      allow update: if dueno(uid)
+        && request.resource.data.keys().hasOnly(['nombre','registrado','actualizado','ultimo','noLeidoAdmin','noLeidoCliente','escalado','resumen','aviso','aceptado'])
+        && request.resource.data.get('aceptado', false) == resource.data.get('aceptado', false)
+        && (request.resource.data.get('escalado', false) == true || request.resource.data.get('escalado', false) == resource.data.get('escalado', false))
+        && request.resource.data.get('aviso', '') in ['', resource.data.get('aviso', '')]
+        && request.resource.data.get('nombre', '').size() <= 80
+        && request.resource.data.get('ultimo', '').size() <= 200
+        && request.resource.data.get('resumen', '').size() <= 1600;
 
       match /mensajes/{m} {
         allow read: if dueno(uid) || esAdmin();
@@ -55,7 +71,8 @@ service cloud.firestore {
           && request.resource.data.texto.size() <= 1000
           && request.resource.data.fecha == request.time
           && ((esAdmin() && request.resource.data.de == 'tienda')
-              || (dueno(uid) && request.resource.data.de in ['cliente','bot']));
+              || (dueno(uid) && request.resource.data.de == 'cliente'
+                  && get(/databases/$(database)/documents/chats/$(uid)).data.get('aceptado', false) == true));
       }
     }
 
@@ -113,18 +130,6 @@ service cloud.firestore {
         && resource.data.estado == 'nuevo'
         && request.resource.data.estado == 'cancelado'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado']);
-
-      // el cliente puede responder mensajes (solo agregar uno suyo al final)
-      allow update: if request.auth != null
-        && resource.data.uid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mensajes'])
-        && request.resource.data.mensajes is list
-        && request.resource.data.mensajes.size() == resource.data.get('mensajes', []).size() + 1
-        && request.resource.data.mensajes.size() <= 100
-        && request.resource.data.mensajes[0:resource.data.get('mensajes', []).size()] == resource.data.get('mensajes', [])
-        && request.resource.data.mensajes[request.resource.data.mensajes.size() - 1].de == 'cliente'
-        && request.resource.data.mensajes[request.resource.data.mensajes.size() - 1].texto is string
-        && request.resource.data.mensajes[request.resource.data.mensajes.size() - 1].texto.size() <= 300;
 
       // cualquiera puede crear un pedido (con o sin cuenta)
       allow create: if

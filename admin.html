@@ -105,6 +105,12 @@
       </p>
     </div>
 
+    <div class="caja" style="background:#eef6ff;border-color:#cfdcf7">
+      <h2>📷 Producto propio (lo tengo en mis manos)</h2>
+      <p class="chico" style="margin-top:0">Para cosas que ya tienes: le tomas fotos, pones la cantidad y el precio. En la tienda sale con <b>"⚡ Entrega inmediata"</b>.</p>
+      <button class="btn" id="nuevoPropio">📷 Agregar producto propio</button>
+    </div>
+
     <div class="caja">
       <h2>Agregar producto con link</h2>
       <div class="fila">
@@ -118,13 +124,22 @@
         <input id="pNombre" maxlength="120" placeholder="Nombre que verán los clientes">
         <p class="chico" style="margin:6px 0 2px"><b>Fotos</b> (la que tiene ⭐ es la principal; toca ⭐ para cambiarla o ✕ para quitarla)</p>
         <div id="galeria" class="galeria-admin"></div>
+        <label class="btn" style="display:inline-block;margin:2px 0 6px;cursor:pointer">
+          📷 Subir fotos (de tu computadora o celular)
+          <input type="file" id="subirFotos" accept="image/*" multiple style="display:none">
+        </label>
+        <span id="msgFotos" class="chico"></span>
         <div class="fila">
-          <input id="pImagen" placeholder="Agregar otra foto: pega el link de la imagen">
+          <input id="pImagen" placeholder="O pega el link de una foto">
           <button class="btn-sec" id="agregarFoto" type="button">+ Agregar foto</button>
+        </div>
+        <div id="cajaStock" class="oculto" style="background:#eef6ff;border-radius:10px;padding:8px 10px;margin:6px 0">
+          <span class="chico"><b>⚡ Cantidad que tienes</b> (baja sola cuando confirmas un pedido)</span>
+          <input id="pStock" type="number" min="0" step="1" placeholder="Ej: 5">
         </div>
         <span class="chico">Colores u opciones (separados por coma). Déjalo vacío si no tiene.</span>
         <input id="pOpciones" maxlength="400" placeholder="Ej: Negro, Blanco, Rosado">
-        <div class="caja" style="background:#f7f8fa;margin:8px 0 12px">
+        <div class="caja" id="calcBox" style="background:#f7f8fa;margin:8px 0 12px">
           <h2 style="font-size:1rem">🧮 Calculadora</h2>
           <div class="fila">
             <div><span class="chico">Precio en la tienda (US$)</span><input id="cUsd" type="number" min="0" step="0.01" placeholder="Ej: 20"></div>
@@ -138,7 +153,7 @@
           <p id="cResultado" class="chico" style="margin:4px 0 0"></p>
         </div>
         <div class="fila">
-          <div><span class="chico">Te cuesta (con envío y casillero)</span><input id="pCosto" type="number" min="0" step="1" placeholder="Ej: 900"></div>
+          <div><span class="chico" id="txtCosto">Te cuesta (con envío y casillero)</span><input id="pCosto" type="number" min="0" step="1" placeholder="Ej: 900"></div>
           <div><span class="chico">Precio de venta</span><input id="pPrecio" type="number" min="0" step="1" placeholder="Ej: 1500"></div>
         </div>
         <p>Ganancia: <span id="pGanancia" class="ganancia">—</span></p>
