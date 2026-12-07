@@ -118,19 +118,19 @@ async function buscarProductos(texto) {
 
 // ---------- Interfaz ----------
 const css = `
-.chat-burbuja{position:fixed;right:18px;bottom:18px;z-index:50;background:var(--verde);color:#fff;border:0;border-radius:30px;padding:13px 18px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.chat-burbuja{position:fixed;right:18px;bottom:18px;z-index:50;background:var(--azul);color:var(--amarillo);border:0;border-radius:30px;padding:13px 18px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.2)}
 .chat-burbuja .punto{display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff3b30;margin-left:6px;vertical-align:middle}
 .chat-caja{position:fixed;right:18px;bottom:80px;z-index:50;width:min(370px,calc(100vw - 24px));height:min(560px,calc(100vh - 110px));background:#fff;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden}
-.chat-top{background:var(--verde);color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center}
+.chat-top{background:var(--amarillo);color:var(--azul);padding:12px 14px;display:flex;justify-content:space-between;align-items:center}
 .chat-top b{display:block}.chat-top span{font-size:.78rem;opacity:.95}
-.chat-top button{background:none;border:0;color:#fff;font-size:1.2rem}
+.chat-top button{background:none;border:0;color:var(--azul);font-size:1.2rem}
 .chat-msgs{flex:1;overflow-y:auto;padding:12px;background:#f5f6f8;display:flex;flex-direction:column;gap:8px}
 .chat-m{max-width:85%;padding:9px 12px;border-radius:14px;font-size:.9rem;line-height:1.35;white-space:normal}
 .chat-m small{display:block;font-size:.68rem;opacity:.6;margin-top:3px}
 .chat-bot{background:#fff;border:1px solid var(--borde);align-self:flex-start;border-bottom-left-radius:4px}
 .chat-tienda{background:#e8f0fe;border:1px solid #cfdcf7;align-self:flex-start;border-bottom-left-radius:4px}
 .chat-cliente{background:var(--verde);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
-.chat-bot a,.chat-tienda a{color:#0b7a44;font-weight:600}
+.chat-bot a,.chat-tienda a{color:var(--azul);font-weight:700;text-decoration:underline}
 .chat-opc{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--borde)}
 .chat-opc button{background:#fff;border:1px solid var(--borde);border-radius:20px;padding:6px 10px;font-size:.8rem}
 .chat-form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--borde)}

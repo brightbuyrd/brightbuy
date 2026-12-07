@@ -69,7 +69,26 @@ $("olvide").onclick = async () => {
   catch (err) { $("errAcceso").textContent = errorBonito(err); }
 };
 
-$("salir").onclick = () => signOut(auth);
+$("salir").onclick = async () => { await signOut(auth); location.href = "./"; };
+
+// ---------- Pestañas: Mis pedidos / Mi perfil ----------
+function verSeccion(sec) {
+  if (!["pedidos", "perfil"].includes(sec)) sec = "pedidos";
+  document.querySelectorAll(".tab[data-sec]").forEach((b) => b.classList.toggle("activa", b.dataset.sec === sec));
+  $("sec-pedidos").classList.toggle("oculto", sec !== "pedidos");
+  $("sec-perfil").classList.toggle("oculto", sec !== "perfil");
+  if (location.hash !== "#" + sec) history.replaceState(null, "", "#" + sec);
+}
+document.querySelectorAll(".tab[data-sec]").forEach((b) => b.onclick = () => verSeccion(b.dataset.sec));
+window.addEventListener("hashchange", () => verSeccion(location.hash.slice(1)));
+verSeccion(location.hash.slice(1));
+
+$("cambiarClave").onclick = async () => {
+  try {
+    await sendPasswordResetEmail(auth, usuario.email);
+    $("msgConfig").textContent = `✅ Te enviamos un correo a ${usuario.email} para cambiar tu contraseña.`;
+  } catch (e) { $("msgConfig").textContent = errorBonito(e); }
+};
 
 // ---------- Sesión ----------
 if (configurado) onAuthStateChanged(auth, async (u) => {
@@ -83,6 +102,7 @@ if (configurado) onAuthStateChanged(auth, async (u) => {
   $("hola").textContent = (datos.nombre || u.email).split(" ")[0];
   $("dNombre").value = datos.nombre || "";
   $("dTelefono").value = datos.telefono || "";
+  $("dCorreo").value = u.email || "";
   direcciones = datos.direcciones || [];
   dirPred = datos.dirPredeterminada || "";
   pintarDir();

@@ -4,17 +4,24 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tienda</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#fec93d">
 <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
 
 <header class="top">
-  <div>
+  <a class="marca" href="./">
+    <img src="logo.png" alt="">
+    <div>
     <h1 id="nombreTienda">Tienda</h1>
     <p id="lema"></p>
-  </div>
+    </div>
+  </a>
   <div style="display:flex;gap:8px">
-    <a href="mi-cuenta.html" id="btnCuenta" class="btn-carrito" style="text-decoration:none">👤 Entrar</a>
+    <a href="mi-cuenta.html#pedidos" id="btnPedidos" class="btn-carrito oculto" style="text-decoration:none">📦 <span class="txt">Mis pedidos</span></a>
+    <a href="mi-cuenta.html#perfil" id="btnCuenta" class="btn-carrito" style="text-decoration:none">👤 <span class="txt">Entrar</span></a>
     <button id="btnCarrito" class="btn-carrito">🛒 <span id="cuenta">0</span></button>
   </div>
 </header>

@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Seguimiento de tu pedido</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#fec93d">
 <link rel="stylesheet" href="estilos.css">
 <style>
   .pasos { list-style: none; padding: 0; margin: 16px 0; }
@@ -13,11 +16,11 @@
   .pasos li.hecho { color: var(--texto); }
   .pasos li.hecho .bola { background: var(--verde); }
   .pasos li.actual { font-weight: 700; }
-  .pasos li.actual .bola { box-shadow: 0 0 0 4px #c8ecd8; }
+  .pasos li.actual .bola { box-shadow: 0 0 0 4px var(--amarillo); }
 </style>
 </head>
 <body>
-<header class="top"><div><h1 id="nombreTienda">Tienda</h1><p>Seguimiento de tu pedido</p></div></header>
+<header class="top"><a class="marca" href="./"><img src="logo.png" alt=""><div><h1 id="nombreTienda">Tienda</h1><p>Seguimiento de tu pedido</p></div></a></header>
 <main style="max-width:520px">
   <div class="caja" id="caja"><p class="chico">Buscando tu pedido...</p></div>
   <p style="text-align:center"><button class="btn" data-abrir-chat>💬 Preguntar en el chat</button></p>

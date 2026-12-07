@@ -30,7 +30,9 @@ let misDirecciones = [], dirPredeterminada = "";
 if (configurado) onAuthStateChanged(auth, async (u) => {
   if (u && u.isAnonymous) u = null;   // visitante del chat, no tiene cuenta
   usuario = u;
-  $("btnCuenta").textContent = u ? "👤 Mis pedidos" : "👤 Entrar";
+  $("btnCuenta").innerHTML = `👤 <span class="txt">${u ? "Mi perfil" : "Entrar"}</span>`;
+  $("btnCuenta").href = u ? "mi-cuenta.html#perfil" : "mi-cuenta.html";
+  $("btnPedidos").classList.toggle("oculto", !u);
   $("avisoCuenta").classList.toggle("oculto", !!u);
   misDirecciones = []; dirPredeterminada = "";
   pintarDirecciones();
@@ -40,7 +42,7 @@ if (configurado) onAuthStateChanged(auth, async (u) => {
     const snap = await getDocs(query(collection(db, "pedidos"), where("uid", "==", u.uid)));
     const visto = (id) => { try { return Number(localStorage.getItem("visto_" + id) || 0); } catch { return 0; } };
     const nuevos = snap.docs.filter((d) => (d.data().mensajes || []).some((m) => m.de === "tienda" && m.fecha > visto(d.id))).length;
-    if (nuevos) $("btnCuenta").textContent = `📩 Mis pedidos (${nuevos})`;
+    if (nuevos) $("btnPedidos").innerHTML = `📩 <span class="txt">Mis pedidos</span> (${nuevos})`;
   } catch {}
   try {
     const d = await getDoc(doc(db, "clientes", u.uid));

@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mi cuenta</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#fec93d">
 <link rel="stylesheet" href="estilos.css">
 <style>
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -14,14 +17,14 @@
   .e-confirmado { background: #e3edff; color: #1a56c4; }
   .e-comprado { background: #f3e5f7; color: #7b1fa2; }
   .e-llego { background: #dff6f9; color: #00707e; }
-  .e-entregado { background: #dcf3e6; color: #0b7a44; }
+  .e-entregado { background: #dcf3e6; color: var(--exito); }
   .e-cancelado { background: #fde3e1; color: #b3261e; }
   .link { background: none; border: 0; color: #1a56c4; padding: 0; text-decoration: underline; }
 </style>
 </head>
 <body>
 <header class="top">
-  <div><h1 id="nombreTienda">Tienda</h1><p>Mi cuenta</p></div>
+  <a class="marca" href="./"><img src="logo.png" alt=""><div><h1 id="nombreTienda">Tienda</h1><p>Mi cuenta</p></div></a>
   <a href="./" class="btn-carrito" style="text-decoration:none">🛍️ Tienda</a>
 </header>
 
@@ -47,42 +50,60 @@
 
   <!-- Con sesión -->
   <div id="dentro" class="oculto">
-    <div class="caja">
-      <div class="cab" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-        <h2 style="margin:0">Hola, <span id="hola"></span> 👋</h2>
-        <button class="btn-sec" id="salir">Salir</button>
+    <h2 style="margin:16px 0 10px">Hola, <span id="hola"></span> 👋</h2>
+    <div class="tabs">
+      <button class="tab activa" data-sec="pedidos">📦 Mis pedidos</button>
+      <button class="tab" data-sec="perfil">👤 Mi perfil</button>
+    </div>
+
+    <!-- MIS PEDIDOS -->
+    <section id="sec-pedidos">
+      <div class="chips" id="chips">
+        <button class="chip activa" data-f="todos">Todos</button>
+        <button class="chip" data-f="proceso">En proceso</button>
+        <button class="chip" data-f="entregado">Entregados</button>
+        <button class="chip" data-f="cancelado">Cancelados</button>
       </div>
-      <details style="margin-top:10px">
-        <summary class="chico">Mis datos</summary>
+      <div id="pedidos"><p class="chico">Cargando...</p></div>
+    </section>
+
+    <!-- MI PERFIL -->
+    <section id="sec-perfil" class="oculto">
+      <div class="caja">
+        <h2 style="margin:0 0 8px">🙋 Mis datos</h2>
+        <span class="chico">Nombre</span>
         <input id="dNombre" maxlength="70" placeholder="Tu nombre">
+        <span class="chico">Teléfono</span>
         <input id="dTelefono" maxlength="20" inputmode="tel" placeholder="Tu teléfono">
-        <button class="btn-sec" id="guardarDatos">Guardar</button> <span id="msgDatos" class="chico"></span>
-      </details>
-    </div>
-
-    <div class="caja">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <h2 style="margin:0">📍 Mis direcciones</h2>
-        <button class="btn-sec" id="btnNuevaDir">➕ Agregar dirección</button>
+        <span class="chico">Correo</span>
+        <input id="dCorreo" disabled>
+        <button class="btn" id="guardarDatos">Guardar cambios</button> <span id="msgDatos" class="chico"></span>
       </div>
-      <p class="chico" style="margin:4px 0 8px">Tus casilleros o casas. La que tiene ⭐ sale primero cuando compras.</p>
-      <div id="listaDir"></div>
-      <div id="formDir" class="oculto" style="margin-top:8px">
-        <div id="camposDir"></div>
-        <p id="errDir" class="error"></p>
-        <button class="btn" id="guardarDir">Guardar dirección</button>
-        <button class="btn-sec" id="cancelarDir">Cancelar</button>
-      </div>
-    </div>
 
-    <h2>Mis pedidos</h2>
-    <div class="chips" id="chips">
-      <button class="chip activa" data-f="todos">Todos</button>
-      <button class="chip" data-f="proceso">En proceso</button>
-      <button class="chip" data-f="entregado">Entregados</button>
-      <button class="chip" data-f="cancelado">Cancelados</button>
-    </div>
-    <div id="pedidos"><p class="chico">Cargando...</p></div>
+      <div class="caja">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <h2 style="margin:0">📍 Mis direcciones</h2>
+          <button class="btn-sec" id="btnNuevaDir">➕ Agregar dirección</button>
+        </div>
+        <p class="chico" style="margin:4px 0 8px">Tus casilleros o casas. La que tiene ⭐ sale primero cuando compras.</p>
+        <div id="listaDir"></div>
+        <div id="formDir" class="oculto" style="margin-top:8px">
+          <div id="camposDir"></div>
+          <p id="errDir" class="error"></p>
+          <button class="btn" id="guardarDir">Guardar dirección</button>
+          <button class="btn-sec" id="cancelarDir">Cancelar</button>
+        </div>
+      </div>
+
+      <div class="caja">
+        <h2 style="margin:0 0 8px">⚙️ Configuración</h2>
+        <div class="fila" style="justify-content:flex-start">
+          <button class="btn-sec" style="flex:0 0 auto" id="cambiarClave">🔑 Cambiar contraseña</button>
+          <button class="btn-rojo" style="flex:0 0 auto" id="salir">🚪 Cerrar sesión</button>
+        </div>
+        <p id="msgConfig" class="chico"></p>
+      </div>
+    </section>
   </div>
 </main>
 
