@@ -438,3 +438,19 @@ $("form").addEventListener("submit", async (e) => {
 metodoInicial();
 pintarCarrito();
 cargar();
+
+// ---------- Instalar como app (Android / Chrome) ----------
+let avisoInstalar = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  avisoInstalar = e;
+  $("btnInstalar").classList.remove("oculto");
+});
+$("btnInstalar").onclick = async () => {
+  if (!avisoInstalar) return;
+  avisoInstalar.prompt();
+  await avisoInstalar.userChoice.catch(() => {});
+  avisoInstalar = null;
+  $("btnInstalar").classList.add("oculto");
+};
+window.addEventListener("appinstalled", () => $("btnInstalar").classList.add("oculto"));
