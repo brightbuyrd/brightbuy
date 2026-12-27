@@ -5,12 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Administrador</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BrightBuy">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#fec93d">
 <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
 
 <header class="top">
-  <div><h1>Administrador</h1><p id="nombreTienda"></p></div>
+  <div class="marca"><img src="logo.png" alt=""><div><h1>Administrador</h1><p id="nombreTienda"></p></div></div>
   <button id="salir" class="btn-carrito oculto">Salir</button>
 </header>
 
@@ -28,7 +36,10 @@
 <main id="app" class="oculto">
   <div class="tabs">
     <button class="tab activa" data-tab="pedidos">📦 Pedidos</button>
+    <button class="tab" data-tab="chats">💬 Chats <span id="numChats"></span></button>
     <button class="tab" data-tab="productos">🛍️ Productos</button>
+    <button class="tab" data-tab="resenas">⭐ Reseñas</button>
+    <button class="tab" data-tab="reportes">📋 Reportes y errores <span id="numReportes"></span></button>
     <a class="tab" href="./" target="_blank" style="text-decoration:none;color:inherit">👀 Ver tienda</a>
   </div>
 
@@ -51,8 +62,73 @@
     <div id="pedidos"></div>
   </section>
 
+  <!-- CHATS -->
+  <section id="tab-chats" class="oculto">
+    <p class="chico" style="margin-top:0" id="horarioAdmin"></p>
+    <label class="op" style="margin-bottom:8px"><input type="checkbox" id="verCerrados"> Ver también conversaciones terminadas</label>
+    <div class="chats-wrap">
+      <div class="chats-lista" id="chatsLista"><p class="chico">Cargando...</p></div>
+      <div class="chats-conv caja" id="chatConv">
+        <p class="chico">Escoge un chat de la lista 👈</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESEÑAS -->
+  <section id="tab-resenas" class="oculto">
+    <p class="chico" style="margin-top:0">Reseñas de clientes que recibieron su pedido. Puedes ocultar o borrar las que no quieras mostrar.</p>
+    <div class="resumen" id="resumenResenas"></div>
+    <div id="listaResenas"><p class="chico">Cargando...</p></div>
+  </section>
+
+  <!-- REPORTES -->
+  <section id="tab-reportes" class="oculto">
+    <p class="chico" style="margin-top:0">Aquí llegan las personas que dejaron su número en el chat: preguntas que el asistente no supo, problemas y gente que quiere que la contactes.</p>
+    <div class="fila" style="margin-bottom:12px">
+      <select id="filtroRep">
+        <option value="pendiente">Pendientes</option>
+        <option value="resuelto">Resueltos</option>
+        <option value="todos">Todos</option>
+      </select>
+      <button class="btn-sec" id="recargarRep">↻ Actualizar</button>
+    </div>
+    <div id="reportes"></div>
+  </section>
+
   <!-- PRODUCTOS -->
   <section id="tab-productos" class="oculto">
+    <div class="caja" style="background:#fff6d9;border-color:var(--amarillo)">
+      <h2>⭐ Botón mágico (recomendado)</h2>
+      <p class="chico" style="margin-top:0">
+        <b>1.</b> Aprieta <b>Ctrl + Shift + B</b> para que salga la barra de marcadores.<br>
+        <b>2.</b> <b>Arrastra</b> este botón verde hasta esa barra (solo una vez):
+      </p>
+      <p><a id="magico" class="btn" style="text-decoration:none;display:inline-block">➕ BrightBuy</a></p>
+      <p class="chico">
+        <b>3.</b> Abre un producto en Amazon, Temu o Shein y toca <b>➕ BrightBuy</b> en tu barra.
+        Se abre aquí con el nombre y la foto ya puestos. Tú solo pones los precios.
+      </p>
+    </div>
+
+    <details class="caja">
+      <summary style="cursor:pointer"><b style="font-size:1.1rem">🚚 Mínimos de compra y envío por tienda</b></summary>
+      <p class="chico">Pon los montos en pesos. Déjalo vacío si esa tienda no tiene regla.<br>
+        <b>Mínimo</b>: el cliente no puede pedir si no llega. <b>Costo de envío</b>: se le suma si no llega a <b>"Envío gratis desde"</b> (vacío = siempre se cobra).</p>
+      <div style="overflow-x:auto">
+        <table id="tablaReglas" style="width:100%;border-collapse:collapse;font-size:.9rem">
+          <thead><tr style="text-align:left"><th>Tienda</th><th>Mínimo de compra</th><th>Envío gratis desde</th><th>Costo de envío</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <button class="btn" id="guardarReglas" style="margin-top:8px">Guardar reglas</button> <span id="msgReglas" class="chico"></span>
+    </details>
+
+    <div class="caja" style="background:#eef6ff;border-color:#cfdcf7">
+      <h2>📷 Producto propio (lo tengo en mis manos)</h2>
+      <p class="chico" style="margin-top:0">Para cosas que ya tienes: le tomas fotos, pones la cantidad y el precio. En la tienda sale con <b>"⚡ Entrega inmediata"</b>.</p>
+      <button class="btn" id="nuevoPropio">📷 Agregar producto propio</button>
+    </div>
+
     <div class="caja">
       <h2>Agregar producto con link</h2>
       <div class="fila">
@@ -62,15 +138,40 @@
       <p id="msgTraer" class="chico"></p>
 
       <div id="nuevo" class="oculto">
-        <div class="vista">
-          <img id="vistaImg" alt="">
-          <div style="flex:1">
-            <input id="pNombre" maxlength="120" placeholder="Nombre que verán los clientes">
-            <input id="pImagen" placeholder="Link de la foto (si no salió sola)">
+        <h2 id="tituloForm" style="font-size:1.05rem;margin:6px 0">Nuevo producto</h2>
+        <input id="pNombre" maxlength="120" placeholder="Nombre que verán los clientes">
+        <p class="chico" style="margin:6px 0 2px"><b>Fotos</b> (la que tiene ⭐ es la principal; toca ⭐ para cambiarla o ✕ para quitarla)</p>
+        <div id="galeria" class="galeria-admin"></div>
+        <label class="btn" style="display:inline-block;margin:2px 0 6px;cursor:pointer">
+          📷 Subir fotos (de tu computadora o celular)
+          <input type="file" id="subirFotos" accept="image/*" multiple style="display:none">
+        </label>
+        <span id="msgFotos" class="chico"></span>
+        <div class="fila">
+          <input id="pImagen" placeholder="O pega el link de una foto">
+          <button class="btn-sec" id="agregarFoto" type="button">+ Agregar foto</button>
+        </div>
+        <div id="cajaStock" class="oculto" style="background:#eef6ff;border-radius:10px;padding:8px 10px;margin:6px 0">
+          <span class="chico"><b>⚡ Cantidad que tienes</b> (baja sola cuando confirmas un pedido)</span>
+          <input id="pStock" type="number" min="0" step="1" placeholder="Ej: 5">
+        </div>
+        <span class="chico">Colores u opciones (separados por coma). Déjalo vacío si no tiene.</span>
+        <input id="pOpciones" maxlength="400" placeholder="Ej: Negro, Blanco, Rosado">
+        <div class="caja" id="calcBox" style="background:#f7f8fa;margin:8px 0 12px">
+          <h2 style="font-size:1rem">🧮 Calculadora</h2>
+          <div class="fila">
+            <div><span class="chico">Precio en la tienda (US$)</span><input id="cUsd" type="number" min="0" step="0.01" placeholder="Ej: 20"></div>
+            <div><span class="chico">Libras</span><input id="cLibras" type="number" min="1" step="1" value="1"></div>
           </div>
+          <div class="fila">
+            <div><span class="chico">Dólar a (RD$)</span><input id="cTasa" type="number" min="1" step="0.01"></div>
+            <div><span class="chico">Casillero por libra (RD$)</span><input id="cLibra" type="number" min="0" step="0.01"></div>
+            <div><span class="chico">Ganancia (%)</span><input id="cMargen" type="number" min="0" step="5"></div>
+          </div>
+          <p id="cResultado" class="chico" style="margin:4px 0 0"></p>
         </div>
         <div class="fila">
-          <div><span class="chico">Te cuesta (con envío y casillero)</span><input id="pCosto" type="number" min="0" step="1" placeholder="Ej: 900"></div>
+          <div><span class="chico" id="txtCosto">Te cuesta (con envío y casillero)</span><input id="pCosto" type="number" min="0" step="1" placeholder="Ej: 900"></div>
           <div><span class="chico">Precio de venta</span><input id="pPrecio" type="number" min="0" step="1" placeholder="Ej: 1500"></div>
         </div>
         <p>Ganancia: <span id="pGanancia" class="ganancia">—</span></p>
@@ -88,5 +189,6 @@
 </main>
 
 <script type="module" src="admin.js"></script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body>
 </html>
