@@ -16,7 +16,7 @@ export const firebaseConfig = {
 // 2) Datos de tu tienda
 export const tienda = {
   nombre: "BrightBuy",
-  lema: "Productos entregados en Jarabacoa",
+  lema: "Productos de Amazon, Temu y Shein, entregados en Jarabacoa",
   whatsapp: "18493941221",     // tu número: 1 + número, sin espacios ni guiones
   moneda: "RD$",
   zonaEntrega: "Jarabacoa",    // donde tú entregas a domicilio
